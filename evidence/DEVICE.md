@@ -1,0 +1,88 @@
+# Dot Reader hardware tests
+
+On 22 December 2026, an ESP32-P4 revision 3.2 ran Dot Reader over its own Wi-Fi connection. The USB console supplied button events and captured the display. The firmware fetched and parsed each page on the Dot. The host simulator was separate.
+
+## 00.00.10
+
+On 23 December 2026 the single image at `0x1a00000` contained 4,029,552 bytes. SHA-256 was `469eab83faae9ab2a2aef3e84b153cd4087b0b13a0f4156d302ac9fbab9d6977`. The ESP32-P4 verified the write.
+
+The Dot kept Black and 32 px text through the update. The only change in the first Guide screenshot was the scroll indicator after adding instructions. Console taps and D-pad presses switched between All (40), English (20) and Español (20). After restarting, the Spanish list matched the earlier capture byte for byte. Switching back to All restored the original list. NPR News loaded ten stories over Wi-Fi.
+
+The desktop simulator checked the Black default, saved choices, invalid settings, language changes and favourites. A live check retrieved and parsed the first batch from all 40 entries. This covers the directory destinations, not every linked article.
+
+## 00.00.01
+
+Recompiling all five app sources produced the same 2,252,000 bytes as the first build. SHA-256 was `f2fb30ab1d898a0a45e5bf4895607537133b1afbf98912b97c686e3145e08782`. The flash plan contained one image at `0x1a00000`. The installer verified the written data.
+
+- Captured Home, the guide, the next page and its link list.
+- Opened Example Domain through a link in the guide. The Dot displayed the article text.
+- Opened the Hacker News shortcut. The Dot displayed 30 headlines with destination domains.
+- Reopened the console, checked the address screen, repeated the guide test and returned via Back. The before and after screenshots matched byte for byte for the reading position, link list, Example Domain and Home.
+
+Screenshots and USB logs stay in the local build directory. These tests cover software input events and screen output. They do not measure physical key feel, touch sensitivity, battery life or peak heap usage.
+
+## 00.00.02
+
+The multi-tap keypad build was 2,235,024 bytes. SHA-256 was `4e4e68eb2eee2fa803168b8588b6370ed6f56aed8006456c3242e4a69d8abcba`. The update used the same single app image address and the installer verified its write.
+
+- Opened the keypad, spelled `example` with the D-pad and A, selected **.com** and moved to **Go**. A screenshot confirmed the address before submission.
+- Pressed A to load Example Domain over HTTPS, then B to return to Home. Both screenshots matched the earlier hardware run exactly. All 68 button press and release commands were acknowledged.
+- The simulator separately exercised touch, repeated letters, the timeout, **Next**, backspace, case, numbers and symbols. The physical touchscreen was not tested.
+
+## 00.00.03 and 00.00.04
+
+On 23 December 2026 the Dot displayed the theme picker, Paper and Ocean, both keyboards, the domain picker and accented table cells. Ocean persisted across restarts. On version 00.00.04, the first directory page included both Wikipedia editions, Kode Dot and Kode Docs. The Dot loaded kode.diy, English Wikipedia with its search field and 34 BBC Mundo headlines with Spanish summaries.
+
+The 00.00.04 gesture build was 2,285,776 bytes. SHA-256 was `b7a61a42a2a4210669099348cc87634c811813554f5f9568e0beaf4eeb4789a5`. The flash plan contained only `dot_reader.bin` at `0x1a00000`. The installer verified the written data. The test used the Kode USB console to send touch and button events to the physical device.
+
+The separate desktop test obtained readable content from all 20 directory entries. A 1,809,031-byte Wikipedia article produced 56,120, 124,666, 162,986 and 179,139 bytes of text as each 512 KiB step was added. This checks the parser across successive chunks. It does not measure network transfer or peak memory on the device.
+
+- Saved Kode Docs as a temporary favourite. After restarting, the favourites screenshot matched byte for byte. Removed the test entry and verified that the list was empty.
+- On the first run, a short upward swipe advanced farther than expected. Two repeat runs passed, including a replay of the original sequence. The cause of the first discrepancy remains unknown.
+- On the replay, a 36-pixel upward swipe matched Down by one line. A 230-pixel left swipe matched Right by one page. Up and both reverse swipes returned to the starting screen. All comparisons used identical PNG bytes. The device was left on Home with the USB port released. Physical finger feel remains untested.
+
+## 00.00.05
+
+On 23 December 2026 the single image at `0x1a00000` contained 2,752,304 bytes. SHA-256 was `12cef5989bb8f60f85ce7aedacd68f129ac57ea01e67876e6e6734d57220276a`. The ESP32-P4 installer verified the written data. The tests below used console input and physical display captures.
+
+- Opened the guide and changed Medium to Large using the top-right menu. The screen showed bold and italic phrases, rewrapped text and a table at Large.
+- Swiped up on the guide's two links. Focus moved to CNN Lite without opening it. Loaded BBC Mundo over Wi-Fi and swiped from story 1 to 2 of 34. Four stories fit on screen. The summary preserved Spanish accents.
+- The first Popular sites run had extra screen changes between injected commands. Its screenshots were insufficient to isolate the effect of each gesture.
+
+The desktop suite checked vertical row movement, horizontal paging, short lists, scrolling across rows without activating them, tapping after a drag, six temporary favourites, feed entries beyond the first twelve, all three text sizes and reflow. The parser processed all four parts of the Wikipedia test including emphasis markers. The full article yielded 187,309 bytes of formatted text.
+
+On the repeat run, the console verified Home and the starting Popular sites screen before issuing gestures. A 40-pixel drag within the first button moved Wikipedia ES to the top without opening a website. The reverse drag restored the original screenshot. A left swipe matched the D-pad Right screenshot byte for byte. The guide after restart matched its previous Large screenshot. The Dot was left on Home with Large selected and the USB port free.
+
+## 00.00.06
+
+On 23 December 2026 the single image at `0x1a00000` contained 2,752,096 bytes. SHA-256 was `cdb978a3461a08941bd7117b085c860f912de6bf6ff835e3a0aea9caac349ae4`. The ESP32-P4 installer verified the written data.
+
+The simulator passed the compact QWERTY checks for row wrapping, vertical column alignment, typing, red B deletion, case, digits and search input. The three compact rows use the D-pad and A. Large controls and the multi-tap keypad still support touch.
+
+On the Dot, USB console taps over Q and P left the keyboard screenshot unchanged. Left wrapped from Q to P. Down twice and Up twice restored the P screenshot byte for byte. D-pad and A entered `plm`, B deleted it, and the uppercase and number layouts both fit. The console entered and erased zero and returned to Home. The port and token were released.
+
+## 00.00.07
+
+On 23 December 2026 the single image at `0x1a00000` contained 2,753,664 bytes. SHA-256 was `28a09c29e63e77d4bcbe8b49e98537e8f7f3dfc8cd0cb3ede80b0094af516dd1`. The ESP32-P4 installer verified the written data.
+
+The simulator followed links with the same label but different destinations, tapped the second line of a wrapped link and opened a feed headline from the summary. Swiping vertically or horizontally on an underlined label did not open a website. Parser tests covered nested emphasis, linked table cells, unsuitable destinations and links beyond the first 60. The full Wikipedia Spain article yielded 1,341 distinct inline destinations in the desktop parser.
+
+On the Dot the USB console swiped up starting on the underlined Example Domain link in Guide. The article moved one line. Up restored the starting screenshot. A tap on the link opened Example Domain over Wi-Fi. Back returned to the original screen byte for byte. Tapping the corresponding row in Links opened the same website, with a matching screenshot. The port and token were released.
+
+## 00.00.08
+
+On 23 December 2026 the single image at `0x1a00000` contained 4,013,440 bytes. SHA-256 was `9560623d6090688b9f5fb640517c40dd330eb3dedce4f849213acab416562021`. The ESP32-P4 installer verified the written data.
+
+The simulator rendered 12 distinct article layouts from 18 through 40 px, reopened every saved size and read the earlier three settings at their original sizes. Tests covered hiding the search field with a swipe or Down, returning with Up, opening search with A or the page menu, and preserving the first text line across size changes while search was offscreen.
+
+The physical Dot showed its earlier 34 px setting. The guide was tested at 40 px and restored to 34 px. The restored screenshot was identical to the guide on 00.00.07. On English Wikipedia, Down moved the search field out of view, leaving the first title visible. Up exactly restored the original screenshot. A swipe starting on the search field matched Down. A opened the Wikipedia search keyboard while the field was offscreen. The first console run ended before the return screenshot.
+
+One follow-up Wikipedia connection failed during the TLS handshake. On retry the Dot loaded Wikipedia, opened search with A and returned with B. The before and after reading screenshots matched byte for byte. The Dot was left on Home with 34 px selected and the USB token free.
+
+## 00.00.09
+
+On 23 December 2026 the single image at `0x1a00000` contained 4,014,336 bytes. SHA-256 was `d55babc81bdb27dec3502cd8e209fa350b5b120ad74cef845878c792de2c0631`. The ESP32-P4 installer verified the written data.
+
+The simulator rendered the [same passage in ten themes](themes.png), confirmed exact black and white background pixels and reloaded all ten choices from the temporary profile. The suite also exercised D-pad selection, swipes, touch, cancel and keyboard layouts. A separate contrast calculation using the RGB565 palette values gave 21 to 1 for regular body text against the page in both monochrome themes. This is a calculation from the digital colours, not a physical measurement of the display.
+
+The hardware captures show the picker and both new monochrome themes. USB console input selected Black by touch and White with the D-pad. Screenshot samples in the reading area were pure black and pure white. After restoring Ocean, the guide matched the original 34 px screenshot byte for byte. The Dot was left on Home with the port and token free.

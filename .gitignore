@@ -1,0 +1,12 @@
+/build/
+__pycache__/
+/build-sim/
+/managed_components/
+/sdkconfig
+/sdkconfig.old
+*.log
+.env
+.env.*
+*.pem
+*.key
+reader-*.dat

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "reader.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+int main()
+{
+    const char *base = "https://example.org/a/b?old";
+    char url[URL_SIZE];
+    assert(resolve_url(nullptr,"example.org",url) && !strcmp(url,"https://example.org/"));
+    for (auto s : {"http://insecure.org","https://user@domain.org", "javascript:alert(1)",
+                   "file:///x", "https://host:99999/", "https://a.org\\b", "abc\r\nHost:x", "#skip"}) {
+        assert(!resolve_url(base,s,url));
+        assert(!resolve_url(nullptr,s,url));
+    }
+    assert(resolve_url(base,"../c#section",url) && !strcmp(url,"https://example.org/c"));
+    assert(resolve_url(base,"?q=1",url) && !strcmp(url,"https://example.org/a/b?q=1"));
+    assert(resolve_url(base,"//host.net:8443",url) && !strcmp(url,"https://host.net:8443/"));
+    assert(resolve_url(base,"/dir/./a/../",url) && !strcmp(url,"https://example.org/dir/"));
+    auto read = [base](const std::string &s, bool plain=false) {
+        Page *p = parse_page(base, s.data(), s.size(), plain);
+        assert(p && !p->error[0] && p->text);
+        return p;
+    };
+    Page *p = read("<title>Espa&ntilde;a</title><body><p>¿Café o t&eacute;?</p></body>");
+    assert(!strcmp(p->source.title,"España") && !strcmp(p->text,"¿Café o té?"));
+    discard(p);
+    p = read("<body><script><a href='bad'>test</a></script><!--<a href='no'>no</a>-->"
+             "<A class=a HREF='../next?a=1&amp;b=2'><b>Más</b> aquí</A>"
+             "<a href='/next?a=1&amp;b=2'>again</a><a href='http://abc'>bad</a></body>");
+    assert(p->count == 1 && !strcmp(p->links[0].url,"https://example.org/next?a=1&b=2"));
+    assert(!strcmp(p->links[0].title,"Más aquí"));
+    auto target = [](const Page *page, const char *label) {
+        const char *start = strstr(page->text,label);
+        assert(start);
+        return inline_url(page,(unsigned)(start-page->text));
+    };
+    assert(!strcmp(target(p,"Más"),p->links[0].url));
+    assert(!strcmp(target(p,"aquí"),p->links[0].url));
+    assert(!strcmp(target(p,"again"),p->links[0].url));
+    assert(!target(p,"bad"));
+    discard(p);
+    p = read("<article><a href='/one'>Here</a> then <a href='/two'>Here</a>"
+             "<a>Missing</a><a href='#frag'>Local</a><u>Decorated</u>"
+             "<table><tr><td>Cell</td><td><a href='/three'>Open</a></td></tr></table></article>");
+    assert(!strcmp(target(p,"Here"),"https://example.org/one"));
+    const char *second=strstr(strstr(p->text,"Here")+4,"Here");
+    assert(second && !strcmp(inline_url(p,second-p->text),"https://example.org/two"));
+    assert(!target(p,"then") && !target(p,"Missing") && !target(p,"Local") && !target(p,"Decorated"));
+    assert(!strcmp(target(p,"Open"),"https://example.org/three"));
+    discard(p);
+    std::string body = "First marker. ";
+    for (int i=0; i<900; ++i) body += "I like books. ";
+    body += "Last marker.";
+    p = read("<body><nav>junk</nav><article><p>" + body + "</p></article></body>");
+    assert(body == p->text && !p->clipped);
+    printf("Long article retained all %zu bytes\n",body.size());
+    discard(p);
+    p = read(std::string(MAX_TEXT-1,'a')+"é!",true);
+    assert(p->clipped && !strchr(p->text,'\xc3') && strstr(p->text,"[Text limit reached]"));
+    discard(p);
+    p = read("<h1>literal</h1>\n2 < 4",true);
+    assert(!strcmp(p->text,"<h1>literal</h1>\n2 < 4"));
+    discard(p);
+    p = parse_page(base,"",MAX_BODY+1,false);
+    assert(p->error[0] && !p->text);
+    discard(p);
+    std::string anchors;
+    for (int i=0; i<100; ++i) anchors += "<a href='/"+std::to_string(i)+"'>Test</a>";
+    p = read(anchors);
+    assert(p->count == MAX_LINKS);
+    assert(!strcmp(inline_url(p,strlen(p->text)-2),"https://example.org/99"));
+    discard(p);
+    p = read("<main><h1>Fran&ccedil;ais</h1><p>&iquest;Caf&eacute;? N&ordm; 2, té, Espa&ntilde;a.</p><table><tr><th>City</th><th>Country</th><th>Time</th></tr><tr><td>León</td><td>España</td><td>12</td></tr></table></main>");
+    assert(strstr(p->text,"Français") && strstr(p->text,"¿Café? Nº 2, té, España.") && strstr(p->text,"City\4León"));
+    discard(p);
+    p = read("<article><h1>Título</h1><h2>Dos</h2><h4>Tres</h4>"
+             "<strong>uno <i>dos</i></strong><blockquote>café</blockquote>"
+             "<ol><li>Primero</li><li>Segundo</li></ol><ul><li>Más</li></ul></article>");
+    assert(strstr(p->text,"\001Título") && strstr(p->text,"\005Dos") && strstr(p->text,"\006Tres"));
+    assert(strstr(p->text,"\021uno \023dos\021\020") && strstr(p->text,"\007café"));
+    assert(strstr(p->text,"1. Primero") && strstr(p->text,"2. Segundo") && strstr(p->text,"• Más"));
+    discard(p);
+    p = read("<form method=post><input name=test></form><p>Post</p>");
+    assert(!p->form.url[0]); discard(p);
+    p = read("<form action=\"https://elsewhere.org/\"><input name=x></form><p>External</p>");
+    assert(!p->form.url[0]); discard(p);
+    p = read("<form><input type=password name=p></form><p>Password</p>");
+    assert(!p->form.url[0]); discard(p);
+    puts("URLs, entities, accents, link extraction, plaintext and size limits passed");
+}

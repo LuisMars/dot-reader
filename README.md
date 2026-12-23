@@ -1,0 +1,106 @@
+# Dot Reader
+
+A standalone text browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, extracts readable text and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
+
+![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
+
+**Prototype 00.00.10** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+
+## Try it
+
+After [building the app](#build-and-test), run `./simulator.sh` to open a desktop window. The simulator runs the same C UI and C++ parser. Python supplies the display, touch events and direct HTTPS requests for desktop testing. It needs Python 3 with Tk, GCC and G++, Ninja, CMake and the dependencies from an ESP-IDF build.
+
+- **Open website** starts with an empty address bar. Type a domain or HTTPS URL. The browser adds `https://` to bare domains.
+- **Web search** offers DuckDuckGo Lite, Bing, Google and Wikipedia. The last choice is highlighted. Queries go to the selected provider when you press Go. DuckDuckGo Lite and Bing returned clickable results in the desktop test. Google sometimes needs JavaScript. Wikipedia can open the matching article directly.
+- **Popular sites** starts with **All** 40 shortcuts. Tap the language at the top or press Left on the first page to choose **English** (20) or **Español** (20). The choice survives a restart. Favourites and typed addresses work across languages. Only the selected site is requested. Some shortcuts open a publisher's lightweight site or RSS feed.
+- **Favourites** holds up to 20 pages. On a webpage, open the top-right menu or hold A, then choose Save favourite. On a directory screen, highlight a site and use the top-right menu or hold A to toggle it. Remove also works if a saved site stops loading.
+- **Guide** opens local instructions, sample tables and links. Tap **Example Domain** to try a link directly.
+- **Settings** opens from the gear at the top right of Home or **Text size** in a page menu. Pick one of 12 sizes from 18 to 40 px in 2 px steps. Use the D-pad to preview the size, then press A to save it. Tapping a size applies it immediately. New installations start at 28 px. Older saved sizes carry over. This changes article text, tables and link titles. The reader keeps the current passage in view when rewrapping the text.
+- **Black** is the default for new profiles. Saved choices take precedence. **Settings → Themes** shows five dark themes on the left and five light ones on the right. **Black** and **White** use white text on pure black and black text on pure white, respectively. The other pairs are Mint and Sage, Ocean and Sky, Amber and Paper, Violet and Rose. Tap a swatch, swipe or use the D-pad to preview. Press the top-right checkmark or A to save. Back cancels the preview.
+
+[Compare all ten themes on the same passage](evidence/themes.png)
+
+### Site directory
+
+![All sites, the language picker, English and Spanish lists](evidence/sites.png)
+
+Both lists include Wikipedia and Kode documentation. Try NPR News, Atlas Obscura or Quanta Magazine in English, and BBC Mundo, Zenda or Diario del Viajero in Spanish. The filter chooses sources. It leaves articles in their original language.
+
+[Add a site or language](CONTRIBUTING.md) by editing [the directory](main/sites.h). The app counts entries automatically.
+
+### Navigate lists
+
+Drag up or down on rows to scroll. A short drag moves one row. A longer drag moves several. Swipe sideways or use Left and Right for a screenful. Short lists move the highlight. Tap a row or press A to open it. Swiping across a row never confirms a selection.
+
+Popular sites and Favourites show five rows. Links, results and stories show four. The top-right menu holds actions for the current page or selected item. Scroll the menu to see additional commands. The number in the header shows the selected position and total.
+
+### Navigate a page
+
+| Action | D-pad | Touch |
+|---|---|---|
+| Scroll down one line | Down | Drag the text up about 30 pixels |
+| Scroll up one line | Up | Drag the text down about 30 pixels |
+| Next page | Right | Swipe left across the text |
+| Previous page | Left | Swipe right across the text |
+
+Start gestures on the article text. The thin line at the bottom tracks progress through the loaded text. The header and form field respond to taps. The top-right menu includes **Links** when available, navigation, text size and page actions. B goes back and restores the reading position. Home clears the four-page history.
+
+The reader distinguishes heading levels, bold, italics, highlighted text, links, ordered and unordered lists, and quotations. **Tap underlined text** to open its destination. You can tap any line of a wrapped link or a headline in a feed summary. Swiping across a link scrolls the page. Press B to return to the same position. For D-pad navigation, use the menu or A to open the link list.
+
+**More stories** advances through the downloaded feed, up to 60 entries. On long articles, swipe left at the end or choose **Load more** in the menu to request another 512 KiB. If the server supports byte ranges and provides a strong ETag, the Dot can resume the download. Otherwise it downloads a longer copy from the beginning.
+
+A supported single-field GET form on the same origin appears once at the top of the article. Tap the field to search. On long pages, scroll down one line to hide the field and see the article from its first line. Press A or use the site search action in the page menu to enter a query from any reading position. You can also use A to open links on pages without an input. Holding A opens the page menu.
+
+B or Cancel immediately leaves the loading screen. An in-progress connection may need to finish before the next request starts. If loading fails, Retry repeats the request and Back lets you correct an entry.
+
+### Type with the D-pad or touch
+
+Use the keyboard icon beside Go to switch layouts. The simulator maps A to Enter or Space and B to Backspace.
+
+- **QWERTY** fits all 26 letters on screen. Use the D-pad to move the highlight and A to enter a character. Left and Right wrap at the row ends. Up and Down keep your column across the shorter rows. The compact letter, number and symbol rows ignore taps. The larger shortcuts, keyboard switch and Go still accept touch.
+- **Multi-tap** accepts both taps and D-pad input.
+
+- Red B erases one character and exits when the field is empty. The back arrow exits immediately. Tap within the field to reposition the cursor.
+- Select **www.** to insert the prefix. Search boxes put a space key in its place. Tap **.com** to insert it, or hold the key with touch or A for a list of 12 endings.
+- On the keypad press **2** once for `a`, twice for `b` and three times for `c`. Wait 0.85 seconds or choose Next to type two letters on the same key. The bar under the address shows the time remaining.
+- Use **1** for a dot, slash or hyphen. The star key changes case. The hash key switches to digits and then symbols. Press the star key to return to letters.
+
+Favourites include the full address, which can contain search terms. The device saves these, the keyboard, theme, text size, site language and search provider in the local `dot_reader` NVS namespace. The simulator uses local files in `build-sim/`. Tests use a temporary profile.
+
+## Build and test
+
+Activate ESP-IDF 6.1.1 in a Linux shell. The first build fetches [Kode SDK v0.1.5](https://github.com/kodediy/kode-sdk/tree/v0.1.5) and the components in [dependencies.lock](dependencies.lock).
+
+```bash
+git clone https://github.com/LuisMars/dot-reader.git
+cd dot-reader
+idf.py build
+cat build/flash_args
+./simulator.sh --test
+./simulator.sh --online
+./simulator.sh --check-sites
+```
+
+The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The online smoke test requests Example Domain and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
+
+## Install on Kode Dot
+
+**Check the flash plan first.** The only image in `build/flash_args` must be `0x1a00000 dot_reader.bin`. Stop if the address or image differs or another image is listed. Never erase flash. This would wipe KodeOS.
+
+Use a free serial port. Replace `/dev/ttyACM0` with your port. The chip check restarts the Dot.
+
+```bash
+python -m esptool --chip esp32p4 -p /dev/ttyACM0 --after hard-reset chip-id
+```
+
+Confirm the chip is an ESP32-P4. Installation replaces the active test app. Wait for KodeOS to finish installing the image before opening a console.
+
+```bash
+idf.py -p /dev/ttyACM0 flash
+```
+
+## Limits
+
+- UTF-8 HTML and plain text, with basic Latin-1 fallback. The fonts cover Latin-1. The reader lays out two-column tables and breaks wider rows into header and value pairs. Complex markup can confuse reader mode.
+- Up to four HTTPS redirects, 511 bytes per address, 2 MiB of source per page in four 512 KiB steps, 256 KiB of extracted text and 256 KiB of inline destination addresses per page. The separate Links menu lists up to 60 unique destinations. Only supported HTTPS destinations are interactive. Same-page fragments and JavaScript actions are skipped. The extractor holds the source in RAM and may shorten long articles. The browser requests uncompressed responses.
+- No JavaScript, media playback, cookies, sign-in or microSD storage. Forms that require hidden parameters, multiple fields, JavaScript or POST are unsupported. Avoid entering sensitive information. History lasts only while the app runs.
