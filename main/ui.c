@@ -53,7 +53,7 @@ static int theme_cell(void)
 enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS };
 enum { TO_HOME = 10, SHOW_MENU, DIRECTORY_ACTION, USE_FORM, SHOW_LINKS, LOAD_MORE, PICK_LANGUAGE, ITEM = 20 };
 enum { WIDTH = 352, SITE_ROWS = 5, LINK_ROWS = 4, MENU_ROWS = 6, HISTORY = 4 };
-typedef struct { unsigned byte; int previous; unsigned char style, block; } Line;
+typedef struct { unsigned byte; int previous; unsigned char style, block, indent; } Line;
 typedef struct {
     Page *page;
     Line *lines;
@@ -71,6 +71,8 @@ static const char welcome[] =
     "<h1>Read on your Dot</h1>"
     "<p>Swipe <strong>up or down</strong> to scroll. Swipe <em>sideways</em> to turn pages.</p>"
     "<p>Tap <a href='https://example.com/'>Example Domain</a> to try a link.</p>"
+    "<p>Try the <a href='https://cbracco.github.io/html5-test-page/'>HTML5 Test Page</a> "
+    "or read <a href='https://classless.de/'>A Short Classless Article</a>.</p>"
     "<table><tr><th>Button</th><th>Action</th></tr>"
     "<tr><td>Red B</td><td>Back</td></tr><tr><td>Blue A</td><td>Select</td></tr></table>"
     "<h2>Typing</h2><p>Red B erases a letter. Hold .com for other endings. Select the keyboard icon to switch layouts.</p>"
@@ -391,13 +393,19 @@ static bool heading(int block)
     return block==TITLE_BLOCK || block==SECTION_BLOCK || block==MINOR_BLOCK;
 }
 
+static bool block_marker(int c)
+{
+    return (c>0 && c<=QUOTE_BLOCK && c!=CELL_BREAK) || c==LIST_BLOCK || c==CAPTION_BLOCK;
+}
+
 static const lv_font_t *reading_font(int block, int style)
 {
     int size=text_size;
-    if (block==TITLE_BLOCK) size=clamp(size+6,0,TEXT_SIZES-1);
-    if (block==SECTION_BLOCK) size=clamp(size+3,0,TEXT_SIZES-1);
+    if (block==TITLE_BLOCK) size=clamp(size+5,0,TEXT_SIZES-1);
+    if (block==SECTION_BLOCK) size=clamp(size+2,0,TEXT_SIZES-1);
+    if (block==CAPTION_BLOCK) size=clamp(size-2,0,TEXT_SIZES-1);
     if (heading(block) || block==TABLE_HEADER) style|=STYLE_BOLD;
-    if (block==QUOTE_BLOCK) style|=STYLE_ITALIC;
+    if (block==QUOTE_BLOCK || block==CAPTION_BLOCK) style|=STYLE_ITALIC;
     return reader_fonts[size][style&3];
 }
 
@@ -417,8 +425,12 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
     const char *text=page->text;
     const char *s=text+line->byte;
     int block=line->block, style=line->style;
-    if (*s>0 && *s<=QUOTE_BLOCK && *s!=CELL_BREAK) block=*s++;
+    bool first=block_marker(*s);
+    if (first) block=*s++;
     int height=reading_font(block,style)->line_height;
+    int em=text_pixels(text_size);
+    int leading=heading(block) ? 1 : (em+3)/7;
+    next->indent=0;
     if ((block==TABLE_ROW || block==TABLE_HEADER) &&
         draw_table_line(s,y,block==TABLE_HEADER,draw)) {
         next->byte=(unsigned)(s-text)+strcspn(s,"\n");
@@ -427,7 +439,23 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
         return height+7;
     }
 
-    int inset=block==QUOTE_BLOCK ? 17 : 0;
+    // Keep the marker in the margin and align every continuation to the text.
+    int inset=block==QUOTE_BLOCK ? 19 : line->indent;
+    if (block==LIST_BLOCK && first) {
+        size_t bytes=strcspn(s," \n");
+        if (bytes && bytes<10 && s[bytes]==' ') {
+            char marker[10];
+            memcpy(marker,s,bytes);
+            marker[bytes]=0;
+            const lv_font_t *font=reading_font(block,STYLE_BOLD);
+            lv_text_attributes_t attributes={0};
+            int marker_width=lv_text_get_width(marker,bytes,font,&attributes);
+            inset=clamp(marker_width+em/3,em,110);
+            if (draw) label(NULL,29,y,inset,marker,font,ACCENT,false);
+            s+=bytes+1;
+        }
+    }
+    int available=WIDTH-inset-6-(block==QUOTE_BLOCK ? 10 : 0);
     uint32_t n=0, space=0;
     int width=0, mask=style, space_mask=0;
     while (s[n] && s[n]!='\n') {
@@ -438,7 +466,7 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
         uint32_t cp=lv_text_encoded_next(s,&n);
         if (cp==CELL_BREAK) cp=':';
         int advance=lv_font_get_glyph_width(reading_font(block,mask),cp,0);
-        if (width && width+advance>WIDTH-inset-6) {
+        if (width && width+advance>available) {
             n=space ? space : before;
             if (space) mask=space_mask;
             break;
@@ -446,7 +474,10 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
         width+=advance;
     }
     if (draw && width) {
-        if (inset) box(29,y+2,4,height,ACCENT,2,-1);
+        if (block==QUOTE_BLOCK) {
+            box(29,y-2,WIDTH,height+leading,CARD,0,-1);
+            box(29,y-2,4,height+leading,ACCENT,0,-1);
+        }
         int x=29+inset;
         uint32_t i=0;
         while (i<n) {
@@ -467,12 +498,14 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
                 w+=lv_font_get_glyph_width(font,cp,0);
             }
             run[bytes]=0;
+            if (style&STYLE_MARK && w) box(x-2,y+1,w+4,height-1,TINT,6,-1);
             int color=style&STYLE_MARK ? GOLD : heading(block) || url ? ACCENT :
-                      block==QUOTE_BLOCK ? SUB : TEXT;
+                      block==CAPTION_BLOCK ? SUB : TEXT;
             lv_obj_t *l=label(NULL,x,y,w+6,run,font,color,false);
             lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_CLIP);
             if (url && w) {
-                lv_obj_set_style_text_decor(l,LV_TEXT_DECOR_UNDERLINE,0);
+                if (!page->feed)
+                    lv_obj_set_style_text_decor(l,LV_TEXT_DECOR_UNDERLINE,0);
                 lv_obj_set_clickable(l,true);
                 lv_obj_set_ext_click_area(l,3);
                 lv_obj_set_style_text_color(l,COLOR(GOLD),LV_STATE_PRESSED);
@@ -487,7 +520,24 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
     next->byte=(unsigned)(s-text)+n;
     next->block=end_block ? 0 : block;
     next->style=mask;
-    return height+3+(end_block ? 8 : 0);
+    if (!end_block) {
+        if (block==LIST_BLOCK) next->indent=inset;
+        return height+leading;
+    }
+    // A single newline is a deliberate line break. Separate paragraphs more
+    // generously, with extra space above section headings and less below.
+    int following=text[next->byte];
+    bool paragraph=next->byte>=2 && text[next->byte-2]=='\n';
+    int gap=paragraph ? em*3/5 : leading;
+    if (block==LIST_BLOCK && following==LIST_BLOCK) gap=em/4;
+    if (heading(block)) gap=em/3;
+    if (heading(following)) gap=em*3/4;
+    if (following==CAPTION_BLOCK || block==CAPTION_BLOCK) gap=em/3;
+    if (block==TITLE_BLOCK) {
+        gap=em/2;
+        if (draw) box(29,y+height+3,em*2,3,ACCENT,1,-1);
+    }
+    return height+gap;
 }
 
 static bool reserve_lines(Visit *v, int pos)
@@ -521,6 +571,22 @@ static bool reflow(Visit *v)
     return true;
 }
 
+// Move a heading onto the next page if its first line of content would
+// otherwise be stranded there. Always allow progress on an empty page.
+static bool heading_fits(const Page *p, Line start, int y)
+{
+    do {
+        Line next={0};
+        y+=rich_line(p,&start,&next,y,false);
+        if (!p->text[next.byte]) return true;
+        if (next.byte<=start.byte || y>=452) return false;
+        start=next;
+    } while (heading(start.block));
+    int code=p->text[start.byte];
+    int block=block_marker(code) ? code : 0;
+    return y+reading_font(block,start.style)->line_height<=452;
+}
+
 static void article(Visit *v)
 {
     Page *p=v->page;
@@ -546,12 +612,14 @@ static void article(Visit *v)
         lv_label_set_long_mode(title,LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
         y+=41;
     }
-    Line *line=&v->lines[v->next];
+    Line *first=&v->lines[v->next];
+    Line *line=first;
     while (p->text[line->byte]) {
         int c=p->text[line->byte];
-        int block=c>0 && c<=QUOTE_BLOCK ? c : line->block;
+        int block=block_marker(c) ? c : line->block;
         int height=reading_font(block,line->style)->line_height;
         if (y+height+(block==TABLE_ROW || block==TABLE_HEADER ? 4 : 0)>452) break;
+        if (heading(c) && line!=first && !heading_fits(p,*line,y)) break;
         if (block==TABLE_HEADER && v->next>v->pos && y+2*(height+7)>458) break;
         y+=rich_line(p,line,line+1,y,true);
         if (line[1].byte<=line->byte) break;

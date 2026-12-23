@@ -4,7 +4,7 @@ A standalone text browser for Kode Dot. The ESP32-P4 connects to a site over HTT
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.10** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.11** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
@@ -22,11 +22,21 @@ After [building the app](#build-and-test), run `./simulator.sh` to open a deskto
 - **Web search** offers DuckDuckGo Lite, Bing, Google and Wikipedia. The last choice is highlighted. Queries go to the selected provider when you press Go. DuckDuckGo Lite and Bing returned clickable results in the desktop test. Google sometimes needs JavaScript. Wikipedia can open the matching article directly.
 - **Popular sites** starts with **All** 40 shortcuts. Tap the language at the top or press Left on the first page to choose **English** (20) or **Español** (20). The choice survives a restart. Favourites and typed addresses work across languages. Only the selected site is requested. Some shortcuts open a publisher's lightweight site or RSS feed.
 - **Favourites** holds up to 20 pages. On a webpage, open the top-right menu or hold A, then choose Save favourite. On a directory screen, highlight a site and use the top-right menu or hold A to toggle it. Remove also works if a saved site stops loading.
-- **Guide** opens local instructions, sample tables and links. Tap **Example Domain** to try a link directly.
+- **Guide** opens local instructions, sample tables and links. Press A to see [the sample pages](#try-a-sample-page) without typing a URL.
 - **Settings** opens from the gear at the top right of Home or **Text size** in a page menu. Pick one of 12 sizes from 18 to 40 px in 2 px steps. Use the D-pad to preview the size, then press A to save it. Tapping a size applies it immediately. New installations start at 28 px. Older saved sizes carry over. This changes article text, tables and link titles. The reader keeps the current passage in view when rewrapping the text.
 - **Black** is the default for new profiles. Saved choices take precedence. **Settings → Themes** shows five dark themes on the left and five light ones on the right. **Black** and **White** use white text on pure black and black text on pure white, respectively. The other pairs are Mint and Sage, Ocean and Sky, Amber and Paper, Violet and Rose. Tap a swatch, swipe or use the D-pad to preview. Press the top-right checkmark or A to save. Back cancels the preview.
 
 [Compare all ten themes on the same passage](evidence/themes.png)
+
+### Try a sample page
+
+Open **Guide** and press **A**. Select a page with the D-pad and A, or tap its row. B returns to the list.
+
+- [HTML5 Test Page](https://cbracco.github.io/html5-test-page/) by Chris Bracco exercises headings, paragraphs, lists, quotations and tables. Its media and interactive controls go beyond the reader’s text mode.
+- [A Short Classless Article](https://classless.de/) shows the spacing and hierarchy in a longer article. Use Right and Left to turn pages, or swipe the text.
+- [Example Domain](https://example.com/) is a quick check for HTTPS and navigation.
+
+![Simulator samples showing a quote, hanging list indents, a caption and inline code](evidence/reading.png)
 
 ### Site directory
 
@@ -53,7 +63,9 @@ Popular sites and Favourites show five rows. Links, results and stories show fou
 
 Start gestures on the article text. The thin line at the bottom tracks progress through the loaded text. The header and form field respond to taps. The top-right menu includes **Links** when available, navigation, text size and page actions. B goes back and restores the reading position. Home clears the four-page history.
 
-The reader distinguishes heading levels, bold, italics, highlighted text, links, ordered and unordered lists, and quotations. **Tap underlined text** to open its destination. You can tap any line of a wrapped link or a headline in a feed summary. Swiping across a link scrolls the page. Press B to return to the same position. For D-pad navigation, use the menu or A to open the link list.
+Paragraphs get more space than ordinary line breaks. Headings stay with the next line when space permits. Wrapped list text lines up with the first word. Quotations use a shaded margin, captions use smaller italics and inline code gets a background. Preformatted blocks preserve line breaks but collapse repeated spaces. The reader uses its own typography and ignores site CSS.
+
+**Tap underlined text** to open its destination. You can tap any line of a wrapped link or a headline in a feed summary. Swiping across a link scrolls the page. Press B to return to the same position. For D-pad navigation, use the menu or A to open the link list.
 
 **More stories** advances through the downloaded feed, up to 60 entries. On long articles, swipe left at the end or choose **Load more** in the menu to request another 512 KiB. If the server supports byte ranges and provides a strong ETag, the Dot can resume the download. Otherwise it downloads a longer copy from the beginning.
 
@@ -89,7 +101,7 @@ cat build/flash_args
 ./simulator.sh --check-sites
 ```
 
-The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The online smoke test requests Example Domain and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
+The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The online smoke test requests the three sample pages and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
 
 ## Install on Kode Dot
 

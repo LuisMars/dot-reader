@@ -84,7 +84,7 @@ static string display(View text, size_t limit, bool lines = false)
         unsigned char c = text[i];
         if (c < 128) {
             ++i;
-            if (lines && ((c >= 1 && c <= LINK_TARGET) || (c >= 16 && c <= 31))) result += c;
+            if (lines && ((c >= 1 && c <= LINK_TARGET) || (c >= LIST_BLOCK && c <= 31))) result += c;
             else if (c == '\n' && lines) result += '\n';
             else if (c <= 32 || c == 127) {
                 if (!result.empty() && result.back() != ' ' && result.back() != '\n') result += ' ';
@@ -297,7 +297,7 @@ static string rss_results(Page *p, View xml)
             !resolve_url(nullptr,url.c_str(),l.url)) continue;
         strcpy(l.title,title.c_str());
         ++p->count;
-        summary += char(TITLE_BLOCK);
+        summary += char(SECTION_BLOCK);
         html::appendLinkOffset(summary,p->anchors->add(l.url));
         summary += char(STYLE_CHANGE | STYLE_LINK);
         summary += std::to_string(p->count) + ". " + title;

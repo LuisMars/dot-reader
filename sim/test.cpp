@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reader.h"
+#include "text_style.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -82,6 +83,21 @@ int main()
     assert(strstr(p->text,"\001Título") && strstr(p->text,"\005Dos") && strstr(p->text,"\006Tres"));
     assert(strstr(p->text,"\021uno \023dos\021\020") && strstr(p->text,"\007café"));
     assert(strstr(p->text,"1. Primero") && strstr(p->text,"2. Segundo") && strstr(p->text,"• Más"));
+    discard(p);
+    p = read("<main><article><h2>Plan</h2><ol><li><p>First line</p></li></ol></article>"
+             "<article><dt>Label</dt><dd>Description<br>Second</dd></article>"
+             "<article><figcaption>Photo</figcaption><pre>one\ntwo</pre></article></main>");
+    assert(strstr(p->text,"1. First line") && strchr(p->text,LIST_BLOCK));
+    assert(strstr(p->text,"Label\n\nDescription\nSecond"));
+    assert(strchr(p->text,CAPTION_BLOCK) && strstr(p->text,"Photo") && strstr(p->text,"one\ntwo"));
+    discard(p);
+    p = read("<script type='application/ld+json'>{\"articleBody\":\""+body+"\"}</script>"
+             "<article><h1>Heading</h1><p>"+body+"</p><a href='/more'>Details</a></article>");
+    assert(p->text[0]==TITLE_BLOCK && !strcmp(target(p,"Details"),"https://example.org/more"));
+    discard(p);
+    p = read("<script type='application/ld+json'>{\"articleBody\":\""+body+"\"}</script>"
+             "<article><h1>Teaser</h1></article>");
+    assert(strstr(p->text,"Last marker."));
     discard(p);
     p = read("<form method=post><input name=test></form><p>Post</p>");
     assert(!p->form.url[0]); discard(p);

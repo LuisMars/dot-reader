@@ -2,6 +2,14 @@
 
 On 22 December 2026, an ESP32-P4 revision 3.2 ran Dot Reader over its own Wi-Fi connection. The USB console supplied button events and captured the display. The firmware fetched and parsed each page on the Dot. The host simulator was separate.
 
+## 00.00.11
+
+On 23 December 2026 the single image at `0x1a00000` contained 4,032,048 bytes. SHA-256 was `0ad8d1a73d098f00a88fc85a5e90fec6985db66b44808fc7822e1c7848e92a65`. The ESP32-P4 verified the write.
+
+On the Dot, Guide → A opened four links. The [HTML5 Test Page](https://cbracco.github.io/html5-test-page/) loaded over Wi-Fi and showed the heading examples. Right advanced through the remaining heading levels and Left restored the first screenshot byte for byte. The Dot also loaded [A Short Classless Article](https://classless.de/). Its captures showed body text, italic emphasis and wrapped underlined links. The test ended on Home.
+
+The desktop parser found headings, lists, quotations, captions and table rows on both pages. The [simulator samples](reading.png) cover paragraph spacing, list alignment, captions, quotes and code. Regression tests also opened a link on the continuation line of a list item, returned to the same layout, checked the JSON article fallback and exercised all 40 directory destinations over HTTPS.
+
 ## 00.00.10
 
 On 23 December 2026 the single image at `0x1a00000` contained 4,029,552 bytes. SHA-256 was `469eab83faae9ab2a2aef3e84b153cd4087b0b13a0f4156d302ac9fbab9d6977`. The ESP32-P4 verified the write.

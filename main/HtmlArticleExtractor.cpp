@@ -424,6 +424,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
     std::string out;
     out.reserve(std::min<size_t>(html.size(), 2048));
     bool lastSpace = false, inRow = false;
+    bool listLead = false, inPre = false;
     int list[16] = {}, level = 0, quotes = 0, depth[4] = {};
     auto inlineStyle = [&](int bit, bool closing) {
       depth[bit] = std::max(0,depth[bit] + (closing ? -1 : 1));
@@ -464,6 +465,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
 
         // Internal block markers are consumed by the device layout code.
         const auto tag = tagLower.substr(0,tagLower.find_first_of(" \t\r\n"));
+        if (tag!="p") listLead=false;
         if (tag == "tr") {
           appendBreak(out);
           inRow = true;
@@ -495,8 +497,25 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
           appendBreak(out);
         } else if (tag=="li") {
           appendBreak(out);
+          if (rich) out += char(LIST_BLOCK);
+          listLead = true;
           if (level && list[level-1]) out += std::to_string(list[level-1]++)+". ";
           else out += "• ";
+        } else if (tag=="p" && listLead) {
+          // A paragraph wrapper inside a list item belongs beside its marker.
+          listLead = false;
+        } else if (tag=="dt" || tag=="summary") {
+          appendBreak(out);
+          if (rich) out += char(MINOR_BLOCK);
+        } else if (tag=="dd" || tag=="/dd" || tag=="/dt" || tag=="/summary" ||
+                   tag=="hr" || tag=="hr/" || tag=="section" || tag=="/section") {
+          appendBreak(out);
+        } else if (tag=="figcaption" || tag=="caption") {
+          appendBreak(out);
+          if (rich) out += char(CAPTION_BLOCK);
+        } else if (tag=="pre" || tag=="/pre") {
+          appendBreak(out);
+          inPre = tag=="pre";
         } else if (tag=="blockquote" || tag=="/blockquote") {
           quotes = std::max(0,quotes+(tag=="blockquote" ? 1 : -1));
           appendBreak(out);
@@ -509,7 +528,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         } else if (tag=="mark" || tag=="/mark" || tag=="code" || tag=="/code") {
           inlineStyle(3,tag[0]=='/');
         } else if (tag == "p" || tag == "/p" || tag == "/div" || tag == "/li" ||
-                   tag == "caption" || tag=="figcaption" || tag=="/figcaption" || tag == "/caption" ||
+                   tag=="/figcaption" || tag == "/caption" ||
                    (tag.size() == 3 && tag[0] == '/' && tag[1] == 'h' && tag[2] >= '1' && tag[2] <= '6')) {
           appendBreak(out);
         }
@@ -518,12 +537,16 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         continue;
       }
 
-      if (std::isspace(static_cast<unsigned char>(c))) {
+      if (inPre && c=='\n') {
+        out += '\n';
+        lastSpace = true;
+      } else if (std::isspace(static_cast<unsigned char>(c))) {
         if (!lastSpace) {
           out.push_back(' ');
           lastSpace = true;
         }
       } else {
+        listLead = false;
         if (rich && quotes && !inRow && (out.empty() || out.back()=='\n')) out += char(QUOTE_BLOCK);
         if (static_cast<unsigned char>(c)>=32) out.push_back(c);
         lastSpace = false;
@@ -755,11 +778,27 @@ void HtmlArticleExtractor::appendLinkOffset(std::string& out, unsigned offset) {
 std::string HtmlArticleExtractor::extractReadableText(const std::string& html, const LinkResolver& resolve) {
   if (html.empty()) return {};
 
+  // Keep sibling articles together on collection pages. A dominant article
+  // still takes priority over short recommendations in the same main area.
+  std::string_view article = largestElementContent(html,"article");
+  std::string_view main = largestElementContent(html,"main");
+  if (!article.empty() && main.size()>article.size()*2) {
+    size_t close = findCaseInsensitive(main,"</article>",0);
+    if (close!=std::string::npos && findCaseInsensitive(main,"<article",close+10)!=std::string::npos)
+      article = main;
+  }
+
   // Try common JSON keys used by news/blog platforms for embedded article content.
   // extractJsonStringValue is case-insensitive on the key name.
   for (const char* key : {"articlebody", "articletext", "bodytext", "bodyhtml", "contenthtml"}) {
     const std::string val = extractJsonStringValue(html, key);
-    if (val.size() >= 120) return htmlToText(val,true,resolve);
+    if (val.size() < 120) continue;
+    // Keep headings, lists and links when JSON-LD duplicates a full article.
+    if (!article.empty() && val.find('<')==std::string::npos) {
+      std::string formatted = htmlToText(article,true,resolve);
+      if (formatted.size()>=val.size()*3/4) return formatted;
+    }
+    return htmlToText(val,true,resolve);
   }
 
   const std::string encodedHtmlPayload = extractEntityEncodedJsonStringValue(html, "html");
@@ -771,14 +810,13 @@ std::string HtmlArticleExtractor::extractReadableText(const std::string& html, c
   std::string_view htmlView(html);
 
   // Readability-style: score all block elements and pick the best by text quality
-  std::string_view content = largestElementContent(htmlView,"article");
-  if (content.empty()) content = largestElementContent(htmlView,"main");
+  std::string_view content = article.empty() ? main : article;
   if (content.empty()) content = selectReadableContent(htmlView);
   if (content.empty()) content = largestElementContent(htmlView, "body");
   if (content.empty()) content = htmlView;
 
   std::string text = htmlToText(content,true,resolve);
-  if (text.size() >= 120 || text.find_first_of("\x01\x02\x03\x08") != std::string::npos) return text;
+  if (text.size() >= 120 || text.find_first_of("\x01\x02\x03\x05\x06\x07\x08\x0e\x0f") != std::string::npos) return text;
 
   std::string_view body = largestElementContent(htmlView, "body");
   if (body.empty()) body = htmlView;

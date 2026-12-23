@@ -122,6 +122,39 @@ def feed(body):
     return image()
 
 
+def check_layout():
+    tap(155,350)
+    def sample(name,markup):
+        tap(160,129)
+        frame=feed("<article>"+markup+"</article>")
+        save(name,frame)
+        return frame
+    essay=sample("essay","<h1>A winter walk</h1><p>We set out before <em>sunrise</em>. "
+                 "The frost was still on the pines.</p><blockquote>A robin sang in the quiet "
+                 "between our steps.</blockquote><h2>The trail</h2><p>The stream was clear.</p>")
+    assert press("Right")!=essay
+    assert press("Left")==essay
+    press("BackSpace")
+    items=sample("items","<h2>On the trail</h2><ol><li><p>Take the <strong>north path</strong> just "
+                 "before the bridge.</p></li><li>Follow the river to the <a href='/ridge'>ridge trail</a>.</li>"
+                 "</ol><h3>Pack light</h3><ul><li>Water and a warm layer</li><li>A map</li></ul>")
+    tap(108,298)
+    assert device.pending()==b"https://en.wikipedia.org/ridge"
+    feed("<article>Trail map</article>")
+    assert press("BackSpace")==items
+    press("BackSpace")
+    sample("captions","<h1>Río arriba</h1><p>La niebla se levanta sobre el río.</p>"
+           "<figure><figcaption>León, al amanecer</figcaption></figure>"
+           "<p>Busca la señal <mark>Ruta 3</mark> en la entrada del bosque.</p>")
+    press("BackSpace")
+    sample("code","<h2>Quick start</h2><p>Use <code>idf.py build</code> to compile.</p>"
+           "<dl><dt>Tip</dt><dd>Press <strong>A</strong> to select.<br>Press <strong>B</strong> to go back."
+           "</dd></dl><p>Read the <a href='/manual'>full guide</a>.</p>")
+    press("BackSpace")
+    press("BackSpace")
+    print("Structured page layouts, list link taps and page restoration passed")
+
+
 def check_languages():
     device.language_name.restype=c_char_p
     device.compact_address.restype=c_char_p
@@ -680,6 +713,19 @@ if "--test" in sys.argv or "--online" in sys.argv:
         device.deliver(device.pending(), body, len(body), 0)
     save("site", image())
     assert press("BackSpace") == links
+    for name,url in [("html5",b"https://cbracco.github.io/html5-test-page/"),
+                     ("classless",b"https://classless.de/")]:
+        selected=press("Down")
+        press("Return")
+        assert device.pending()==url
+        if "--online" in sys.argv:
+            result=fetch(url)
+            assert result[0],result[1]
+            device.deliver(*result)
+            save(name,image())
+        else:
+            feed("<article><h1>Example</h1></article>")
+        assert press("BackSpace")==selected
     assert press("BackSpace") == start
     press("BackSpace")
     tap(160,355)
@@ -712,6 +758,7 @@ if "--test" in sys.argv or "--online" in sys.argv:
         press("BackSpace")
         press("BackSpace")
         check_batches()
+        check_layout()
         check_languages()
         check_list_gestures()
         check_reading_size()
