@@ -69,7 +69,7 @@ Page *fetch_page(const Job *job, Picture **picture, char image_url[URL_SIZE])
             .url = url, .crt_bundle_attach = esp_crt_bundle_attach,
             .timeout_ms = job->image ? 4000 : 7000, .disable_auto_redirect = true,
             .buffer_size = 4096, .buffer_size_tx = 1024,
-            .user_agent = "DotReader/0.1 (Kode Dot)", .event_handler = header, .user_data = &h
+            .user_agent = "DotBrowser/0.1 (Kode Dot)", .event_handler = header, .user_data = &h
         };
         esp_http_client_handle_t c = esp_http_client_init(&config);
         if (!c) return failure("Could not start HTTPS.");

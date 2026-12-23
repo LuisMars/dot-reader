@@ -4,7 +4,7 @@ The directory is compiled into the app. A new entry needs one line in [main/site
 
 ## Add a page or feed
 
-1. Open a public HTTPS page or publisher feed in Dot Reader. Try opening a story and going back. Check the actual language and look for cookie walls, login requirements or empty pages. Prefer a lightweight page or an RSS feed with HTTPS story links. Avoid duplicates, search engines and pages that need JavaScript.
+1. Open a public HTTPS page or publisher feed in Dot Browser. Try opening a story and going back. Check the actual language and look for cookie walls, login requirements or empty pages. Prefer a lightweight page or an RSS feed with HTTPS story links. Avoid duplicates, search engines and pages that need JavaScript.
 2. Append a row to the `sites` array. Use the language identifier, a direct address, a short display name and an optional shortcut. For example, the existing NPR row is
 
    ```c

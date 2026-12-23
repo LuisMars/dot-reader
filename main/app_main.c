@@ -5,7 +5,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
-KODE_APP_MANIFEST("Dot Reader", "tools");
+KODE_APP_MANIFEST(BROWSER_DISPLAY_NAME, "tools");
 
 enum { RENDER = MAX_SIG, POLL };
 

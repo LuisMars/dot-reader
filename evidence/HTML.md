@@ -1,6 +1,6 @@
 # HTML reading checks
 
-The [WHATWG element index](https://html.spec.whatwg.org/multipage/indices.html#elements-3) on 23 December 2026 lists 113 named HTML elements after expanding the heading levels. It also lists the SVG and MathML roots and an entry for autonomous custom elements. [The offline probes](../sim/elements.h) cover those 116 cases, using `dot-sample` as a custom element. The checks exercise text extraction, block boundaries, style markers, link destinations and search detection. Dot Reader does not implement a browser DOM or CSS.
+The [WHATWG element index](https://html.spec.whatwg.org/multipage/indices.html#elements-3) on 23 December 2026 lists 113 named HTML elements after expanding the heading levels. It also lists the SVG and MathML roots and an entry for autonomous custom elements. [The offline probes](../sim/elements.h) cover those 116 cases, using `dot-sample` as a custom element. The checks exercise text extraction, block boundaries, style markers, link destinations and search detection. Dot Browser does not implement a browser DOM or CSS.
 
 Run `./simulator.sh --test` for the probes, [table checks](../sim/test.cpp) and [display tests](../sim/desktop.py). Use Guide → A → HTML5 Test Page for an online example.
 

@@ -166,10 +166,15 @@ static void header(const char *title)
 
 static void home(void)
 {
-    box(53,41,21,30,ACCENT,5,-1);
-    box(77,41,21,30,ACCENT,5,-1);
-    box(87,41,5,14,BG,2,-1);
-    label(NULL,111,33,190,"Dot Reader",BIG,TEXT,false);
+    // Globe beside the browser title.
+    lv_obj_t *globe=box(46,38,38,38,BG,LV_RADIUS_CIRCLE,-1);
+    lv_obj_set_style_border_color(globe,COLOR(ACCENT),0);
+    lv_obj_set_style_border_width(globe,3,0);
+    lv_obj_t *meridian=box(56,38,18,38,BG,LV_RADIUS_CIRCLE,-1);
+    lv_obj_set_style_border_color(meridian,COLOR(ACCENT),0);
+    lv_obj_set_style_border_width(meridian,3,0);
+    box(47,55,36,3,ACCENT,0,-1);
+    label(NULL,94,33,210,BROWSER_DISPLAY_NAME,BIG,TEXT,false);
     button(310,27,62,ITEM+5,LV_SYMBOL_SETTINGS,ICON,choice==5);
     const char *icons[] = {LV_SYMBOL_EDIT,LV_SYMBOL_EYE_OPEN,LV_SYMBOL_SAVE,LV_SYMBOL_LIST,LV_SYMBOL_FILE};
     for (int i=0; i<5; ++i) {

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include "picture.h"
 
+#define BROWSER_DISPLAY_NAME "Dot Browser"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

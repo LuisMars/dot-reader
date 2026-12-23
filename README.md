@@ -1,18 +1,18 @@
-# Dot Reader
+# Dot Browser
 
 A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, lays out text and pictures and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.16** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. Hardware testing of the shared keyboard and image viewer is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.17** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. Hardware testing of the shared keyboard and image viewer is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
-Dot Reader is an independent Kode Dot app built from the [Kode app template](https://github.com/kodediy/kode-app-template), with startup and simulator code adapted from [Hue Dot](https://github.com/LuisMars/hue-dot).
+Dot Browser is an independent Kode Dot app built from the [Kode app template](https://github.com/kodediy/kode-app-template), with startup and simulator code adapted from [Hue Dot](https://github.com/LuisMars/hue-dot).
 
-The article extractor comes from [Chris Diana’s RSS fork](https://github.com/chrisdiana/crosspoint-reader-rss) of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapts that component for longer articles, formatting and tappable links. The browser has its own networking, page layout and controls.
+The article extractor comes from [Chris Diana’s RSS fork](https://github.com/chrisdiana/crosspoint-reader-rss) of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Browser adapts that component for longer articles, formatting and tappable links. The browser has its own networking, page layout and controls.
 
-Dot Reader’s own code uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permission](NOTICE.md#additional-permission-under-gnu-gpl-version-3-section-7). Dot Keyboard uses GPL-3.0-only. The extractor retains its [MIT licence](main/LICENSE.crosspoint) and the article fonts retain the [SIL Open Font License](main/LICENSE.lato). See [credits and publishing instructions](NOTICE.md) before sharing a build.
+Dot Browser’s own code uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permission](NOTICE.md#additional-permission-under-gnu-gpl-version-3-section-7). Dot Keyboard uses GPL-3.0-only. The extractor retains its [MIT licence](main/LICENSE.crosspoint) and the article fonts retain the [SIL Open Font License](main/LICENSE.lato). See [credits and publishing instructions](NOTICE.md) before sharing a build.
 
 ## Try it
 
@@ -105,7 +105,7 @@ Use the keyboard icon beside Go to switch layouts. The simulator maps A to Enter
 - On the keypad press **2** once for `a`, twice for `b` and three times for `c`. Wait 0.85 seconds or choose Next to type two letters on the same key. The bar under the address shows the time remaining.
 - Use **1** for a dot, slash or hyphen. The star key changes case. The hash key switches to digits and then symbols. Press the star key to return to letters.
 
-Favourites include the full address, which can contain search terms. The device saves these, the keyboard, theme, text size, site language and search provider in the local `dot_reader` NVS namespace. The simulator uses local files in `build-sim/`. Tests use a temporary profile.
+Dot Browser keeps the original `dot_reader` app ID and storage so upgrades from Dot Reader retain your settings and favourites. Favourites include the full address, which can contain search terms. The device saves these, the keyboard, theme, text size, site language and search provider in the local `dot_reader` NVS namespace. The simulator uses local files in `build-sim/`. Tests use a temporary profile.
 
 ## Build and test
 

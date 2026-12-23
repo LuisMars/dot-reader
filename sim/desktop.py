@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the Dot Reader UI and parser with a desktop display and HTTPS transport."""
+"""Run the Dot Browser UI and parser with a desktop display and HTTPS transport."""
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import CDLL, c_void_p, c_char_p, c_size_t, c_int, c_bool, create_string_buffer, string_at
 from http.client import HTTPSConnection, HTTPException
@@ -35,7 +35,7 @@ def fetch(url, picture=False):
             conn = HTTPSConnection(parts.hostname, parts.port, timeout=4 if picture else 7)
             try:
                 path = parts.path + ("?" + parts.query if parts.query else "")
-                conn.request("GET", path, headers={"User-Agent": "DotReader/0.1 (Kode Dot)",
+                conn.request("GET", path, headers={"User-Agent": "DotBrowser/0.1 (Kode Dot)",
                                                    "Save-Data": "on", "Accept": "image/jpeg, image/png" if picture else "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml, image/jpeg, image/png"})
                 response = conn.getresponse()
                 if response.status in (301, 302, 303, 307, 308):
@@ -1144,7 +1144,7 @@ try:
     root = tk.Tk()
 except tk.TclError as exc:
     sys.exit(f"Cannot open the simulator window ({exc}). Run from a desktop terminal or use --test.")
-root.title("Dot Reader   /   Simulator")
+root.title("Dot Browser   /   Simulator")
 root.resizable(False, False)
 root.configure(bg="black")
 screen = tk.Label(root, bg="black", borderwidth=0, highlightthickness=0)
