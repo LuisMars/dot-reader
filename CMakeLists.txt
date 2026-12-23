@@ -68,8 +68,17 @@ endif()
 # hash like "0d14d62-dirty" - and the launcher prints whatever is here under
 # the name on the pill. Bare, so `-DPROJECT_VER=...` still overrides it.
 if(NOT DEFINED PROJECT_VER)
-    set(PROJECT_VER "00.00.15")
+    set(PROJECT_VER "00.00.16")
 endif()
+
+set(keyboard_root "${CMAKE_BINARY_DIR}/keyboard")
+execute_process(COMMAND python3 "${CMAKE_CURRENT_LIST_DIR}/tools/keyboard.py"
+                --output "${keyboard_root}" COMMAND_ERROR_IS_FATAL ANY)
+list(APPEND EXTRA_COMPONENT_DIRS "${keyboard_root}/dot_keyboard")
+file(GLOB keyboard_archives CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/vendor/dot_keyboard-*.zip")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_LIST_DIR}/tools/keyboard.py"
+             "${CMAKE_CURRENT_LIST_DIR}/vendor/dot_keyboard.lock" ${keyboard_archives})
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 

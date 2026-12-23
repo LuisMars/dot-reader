@@ -4,7 +4,7 @@ A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over 
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.15** loads images from any HTTPS host and keeps Wikipedia’s lead photo above the article. Hardware testing of images is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.16** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. Hardware testing of the shared keyboard and image viewer is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
@@ -12,7 +12,7 @@ Dot Reader is an independent Kode Dot app built from the [Kode app template](htt
 
 The article extractor comes from [Chris Diana’s RSS fork](https://github.com/chrisdiana/crosspoint-reader-rss) of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapts that component for longer articles, formatting and tappable links. The browser has its own networking, page layout and controls.
 
-The application uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permission](NOTICE.md#additional-permission-under-gnu-gpl-version-3-section-7). The extractor retains its [MIT licence](main/LICENSE.crosspoint) and the article fonts retain the [SIL Open Font License](main/LICENSE.lato). See [credits and publishing instructions](NOTICE.md) before sharing a build.
+Dot Reader’s own code uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permission](NOTICE.md#additional-permission-under-gnu-gpl-version-3-section-7). Dot Keyboard uses GPL-3.0-only. The extractor retains its [MIT licence](main/LICENSE.crosspoint) and the article fonts retain the [SIL Open Font License](main/LICENSE.lato). See [credits and publishing instructions](NOTICE.md) before sharing a build.
 
 ## Try it
 
@@ -100,7 +100,7 @@ Use the keyboard icon beside Go to switch layouts. The simulator maps A to Enter
 - **QWERTY** fits all 26 letters on screen. Use the D-pad to move the highlight and A to enter a character. Left and Right wrap at the row ends. Up and Down keep your column across the shorter rows. The compact letter, number and symbol rows ignore taps. The larger shortcuts, keyboard switch and Go still accept touch.
 - **Multi-tap** accepts both taps and D-pad input.
 
-- Red B erases one character and exits when the field is empty. The back arrow exits immediately. Tap within the field to reposition the cursor.
+- Red B erases one character and exits when the field is empty. The back arrow exits immediately. Tap within the field to reposition the cursor. Switching layouts keeps the cursor in place.
 - Select **www.** to insert the prefix. Search boxes put a space key in its place. Tap **.com** to insert it, or hold the key with touch or A for a list of 12 endings.
 - On the keypad press **2** once for `a`, twice for `b` and three times for `c`. Wait 0.85 seconds or choose Next to type two letters on the same key. The bar under the address shows the time remaining.
 - Use **1** for a dot, slash or hyphen. The star key changes case. The hash key switches to digits and then symbols. Press the star key to return to letters.
@@ -108,6 +108,10 @@ Use the keyboard icon beside Go to switch layouts. The simulator maps A to Enter
 Favourites include the full address, which can contain search terms. The device saves these, the keyboard, theme, text size, site language and search provider in the local `dot_reader` NVS namespace. The simulator uses local files in `build-sim/`. Tests use a temporary profile.
 
 ## Build and test
+
+Both builds use the [pinned Dot Keyboard package](vendor/dot_keyboard-0.2.0.zip). It includes the source, tests, build scripts and static libraries for ESP32-P4 and the Linux x86-64 simulator. [The installer](tools/keyboard.py) verifies the package against [the recorded SHA-256](vendor/dot_keyboard.lock) and unpacks it offline. A separate library checkout is optional.
+
+To update the keyboard, build and test a new ZIP in Dot Keyboard, then run `python3 tools/keyboard.py --pin /path/to/dot_keyboard-X.Y.Z.zip --sha256 DIGEST` with its reviewed digest. Keep the matching ZIP and lock file together.
 
 Activate ESP-IDF 6.1.1 in a Linux shell. The first build fetches [Kode SDK v0.1.5](https://github.com/kodediy/kode-sdk/tree/v0.1.5) and the components in [dependencies.lock](dependencies.lock). The first build or simulator launch also downloads [Wuffs](NOTICE.md) into `.deps/`. [The CMake script](tools/wuffs.cmake) pins the revision and checks its SHA-256 digest.
 

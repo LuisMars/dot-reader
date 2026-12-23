@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reader.h"
+#include "dot_keyboard.h"
 #include "text_style.h"
 #include "library.h"
 #include "lvgl.h"
@@ -892,260 +893,154 @@ static void links(Visit *v)
 }
 
 static void problem(const char *s);
-static bool searching, endings, form_input;
-static int address_return, layout;
-enum { LOWER, UPPER, NUMBERS, SYMBOLS };
-enum { TAP_MS=850, HOLD_MS=550, PAD_ACTION=100, STRIDE=10, COM_KEY=50 };
-enum { TYPE, ERASE, LEAVE, CASE_KEY, NUMBER_KEY, SWITCH, GO, COMMIT, SUFFIX, GROUP };
-static const char *const groups[][10] = {
-    {"0","./-1","abc2","def3","ghi4","jkl5","mno6","pqrs7","tuv8","wxyz9"},
-    {"0","./-1","ABC2","DEF3","GHI4","JKL5","MNO6","PQRS7","TUV8","WXYZ9"},
-    {"0","1","2","3","4","5","6","7","8","9"},
-    {"~^","./:","-_","+%","?&","=#","@!","$*","()","',;"}
-};
-typedef struct { lv_obj_t *button, *legend; int action, x; char text[12]; } Keycap;
-static struct {
-    Keycap keys[60];
-    lv_obj_t *timer;
-    int count[6], focus, active, letter, column_x;
-    uint32_t when, cursor;
-} pad;
+static bool searching, form_input;
+static int address_return;
+enum { HOLD_MS=550 };
 static bool held;
 static uint32_t pressed_at;
+static dot_keyboard keyboard;
+static struct {
+    lv_obj_t *keys[DK_MAX_KEYS], *timer, *title;
+    bool focused[DK_MAX_KEYS], pending[DK_MAX_KEYS];
+    int count, timer_width;
+    uint32_t revision;
+} pad;
 
-static void focus_key(int key)
-{
-    Keycap *old = &pad.keys[pad.focus];
-    if (old->legend) {
-        lv_obj_set_style_bg_color(old->button,COLOR(CARD),0);
-        lv_obj_set_style_text_color(old->legend,COLOR(TEXT),0);
-    } else lv_obj_set_style_border_width(old->button,0,0);
-    pad.focus = key;
-    Keycap *selected = &pad.keys[key];
-    pad.column_x = selected->x;
-    lv_obj_t *b = selected->button;
-    if (selected->legend) {
-        lv_obj_set_style_bg_color(b,COLOR(ACCENT),0);
-        lv_obj_set_style_text_color(selected->legend,COLOR(BG),0);
-    } else {
-        lv_obj_set_style_border_color(b,COLOR(selected->action == GO && !qwerty ? BG : ACCENT),0);
-        lv_obj_set_style_border_width(b,3,0);
-        lv_obj_set_style_border_post(b,true,0);
-    }
-}
-
-static void finish_letter(void)
-{
-    if (pad.active < 0) return;
-    lv_obj_set_style_bg_color(pad.keys[pad.active].button,COLOR(CARD),0);
-    pad.active = -1;
-    lv_obj_set_hidden(pad.timer,true);
-}
+static void keyboard_result(dk_result result);
 
 static void field_touched(lv_event_t *ev)
 {
     (void)ev;
-    finish_letter();
-}
-
-static void keypad_tick(void)
-{
-    if (pad.active < 0) return;
-    uint32_t elapsed = lv_tick_elaps(pad.when);
-    if (elapsed >= TAP_MS || lv_textarea_get_cursor_pos(field) != pad.cursor) finish_letter();
-    else lv_obj_set_width(pad.timer,1+353*(TAP_MS-elapsed)/TAP_MS);
-}
-
-static void remember_field(void)
-{
-    snprintf(draft,sizeof(draft),"%s",lv_textarea_get_text(field));
-    dirty = true;
+    dk_set_cursor(&keyboard,lv_textarea_get_cursor_pos(field));
+    keyboard_result(DK_REDRAW);
 }
 
 static void pick_ending(void)
 {
-    finish_letter();
-    remember_field();
-    endings = true;
+    keyboard_result(dk_show_endings(&keyboard));
 }
 
-static void hold_com(lv_event_t *ev)
+static void tap_key(lv_event_t *ev)
 {
-    (void)ev;
-    if (!dirty && mode == ADDRESS && !endings) pick_ending();
-}
-
-static void type_key(int key)
-{
-    keypad_tick();
-    bool repeat = pad.active == key;
-    finish_letter();
-    focus_key(key);
-    Keycap *k = &pad.keys[key];
-    size_t len = strlen(lv_textarea_get_text(field));
-    switch (k->action) {
-    case LEAVE:
-        if (endings) { endings = false; remember_field(); }
-        else { mode = address_return; dirty = true; }
+    if (dirty || suppress_click || mode != ADDRESS) return;
+    if (lv_event_get_code(ev)==LV_EVENT_LONG_PRESSED) {
+        pick_ending();
         return;
-    case GO: {
-        if (!len) return;
-        remember_field();
+    }
+    lv_obj_t *b=lv_event_get_target_obj(ev);
+    int x=lv_obj_get_x(b)+lv_obj_get_width(b)/2;
+    int y=lv_obj_get_y(b)+lv_obj_get_height(b)/2;
+    keyboard_result(dk_tap(&keyboard,x,y,lv_tick_get()));
+}
+
+// Keep LVGL widgets alive across presses and timer updates. The library owns
+// the key positions, labels, focus, pending character and cursor.
+static void paint_key(void *ctx, const dk_item *item)
+{
+    (void)ctx;
+    dk_role role=item->role;
+    int x=item->x-item->width/2, y=item->y-item->height/2, w=item->width;
+    if (role==DK_TITLE) {
+        if (!pad.title) pad.title=label(NULL,x,item->y-15,w,item->label,BODY,ACCENT,true);
+        return;
+    }
+    if (role==DK_TIMER) {
+        if (!pad.timer) pad.timer=box(x,y,w,item->height,ACCENT,1,-1);
+        pad.timer_width=w;
+        return;
+    }
+    bool go=role==DK_PRIMARY, compact=role==DK_COMPACT;
+    int i=pad.count++;
+    lv_obj_t **slot=&pad.keys[i];
+    if (*slot && pad.focused[i]==item->focused && pad.pending[i]==item->pending) return;
+    pad.focused[i]=item->focused;
+    pad.pending[i]=item->pending;
+    if (!*slot) {
+        lv_obj_t *b=*slot=box(x,y,w,item->height,CARD,w<60?10:17,-1);
+        if (!compact) {
+            LV_ASSERT(w>=48 && item->height>=48);
+            lv_obj_set_clickable(b,true);
+            lv_obj_set_style_bg_color(b,COLOR(DIM),LV_STATE_PRESSED);
+            lv_obj_add_event_cb(b,tap_key,role==DK_SUFFIX?LV_EVENT_SHORT_CLICKED:LV_EVENT_CLICKED,NULL);
+            if (role==DK_SUFFIX) lv_obj_add_event_cb(b,tap_key,LV_EVENT_LONG_PRESSED,NULL);
+        }
+        const char *icon=role==DK_EXIT?LV_SYMBOL_LEFT:role==DK_ERASE?LV_SYMBOL_BACKSPACE:
+                         role==DK_SWITCH?LV_SYMBOL_KEYBOARD:NULL;
+        const lv_font_t *font=icon?ICON:go || compact?NAME:BODY;
+        int color=go?(qwerty?ACCENT:BG):role==DK_MODIFIER || role==DK_SWITCH?ACCENT:TEXT;
+        lv_obj_center(label(b,0,0,w,icon?icon:item->label,font,color,true));
+        lv_obj_set_style_border_color(b,COLOR(go && !qwerty ? BG : ACCENT),0);
+        lv_obj_set_style_border_post(b,true,0);
+    }
+    lv_obj_t *b=*slot;
+    if (compact) {
+        lv_obj_set_style_bg_color(b,COLOR(item->focused?ACCENT:CARD),0);
+        lv_obj_set_style_text_color(lv_obj_get_child(b,0),COLOR(item->focused?BG:TEXT),0);
+    } else {
+        lv_obj_set_style_bg_color(b,COLOR(go?(qwerty?TINT:ACCENT):item->pending?TINT:CARD),0);
+        lv_obj_set_style_border_width(b,item->focused?3:0,0);
+    }
+}
+
+static void repaint_keyboard(void)
+{
+    pad.count=pad.timer_width=0;
+    dk_draw(&keyboard,lv_tick_get(),NULL,paint_key,NULL);
+    if (pad.timer) {
+        lv_obj_set_hidden(pad.timer,!pad.timer_width);
+        if (pad.timer_width) lv_obj_set_width(pad.timer,pad.timer_width);
+    }
+}
+
+static void keypad_tick(void)
+{
+    size_t cursor=lv_textarea_get_cursor_pos(field);
+    if (cursor!=dk_cursor(&keyboard)) {
+        dk_set_cursor(&keyboard,cursor);
+        repaint_keyboard();
+    } else if (dk_tick(&keyboard,lv_tick_get())) repaint_keyboard();
+}
+
+static void keyboard_result(dk_result result)
+{
+    if (result==DK_IDLE) return;
+    if (result==DK_CANCEL) {
+        mode=address_return;
+        dirty=true;
+    } else if (result==DK_SUBMIT) {
+        dirty=true;
         if (searching) {
             char target[URL_SIZE];
             if (!search_url(form_input ? current()->page->form.url : providers[engine].url,draft,target)) { origin = ADDRESS; problem("Check the search length."); }
             else navigate(target);
         } else navigate(draft);
-        return;
+    } else if (pad.revision!=dk_layout_revision(&keyboard)) {
+        dirty=true;
+        if (qwerty!=dk_is_qwerty(&keyboard)) {
+            qwerty=dk_is_qwerty(&keyboard);
+            if (!save_preferences()) { origin=ADDRESS; problem("Could not save keyboard choice."); }
+        }
+    } else {
+        if (strcmp(draft,lv_textarea_get_text(field))) {
+            lv_textarea_set_text(field,draft);
+            lv_textarea_set_cursor_pos(field,dk_cursor(&keyboard));
+        }
+        repaint_keyboard();
     }
-    case ERASE: lv_textarea_delete_char(field); return;
-    case CASE_KEY: layout = layout == LOWER ? UPPER : LOWER; remember_field(); return;
-    case NUMBER_KEY: layout = layout == NUMBERS ? (qwerty ? LOWER : SYMBOLS) : NUMBERS; remember_field(); return;
-    case SWITCH:
-        qwerty = !qwerty;
-        layout = LOWER;
-        remember_field();
-        if (!save_preferences()) { origin = ADDRESS; problem("Could not save keyboard choice."); }
-        return;
-    case COMMIT: return;
-    case SUFFIX: case TYPE:
-        if (len + strlen(k->text) < URL_SIZE) lv_textarea_add_text(field,k->text);
-        if (endings) { endings = false; remember_field(); }
-        return;
-    case GROUP: break;
-    }
-    if (repeat) lv_textarea_delete_char(field);
-    else if (len >= URL_SIZE-1) return;
-    pad.letter = repeat ? (pad.letter+1) % (int)strlen(k->text) : 0;
-    lv_textarea_add_char(field,k->text[pad.letter]);
-    if (k->text[1] == 0) return;
-    pad.active = key;
-    pad.when = lv_tick_get();
-    pad.cursor = lv_textarea_get_cursor_pos(field);
-    lv_obj_set_style_bg_color(k->button,COLOR(TINT),0);
-    lv_obj_set_hidden(pad.timer,false);
-    lv_obj_set_width(pad.timer,354);
 }
 
 static void pad_input(int action)
 {
-    if (action == BACK) {
-        if (endings || !*lv_textarea_get_text(field)) type_key(0);
-        else { finish_letter(); lv_textarea_delete_char(field); }
-        return;
-    }
-    if (action >= PAD_ACTION) { type_key(action-PAD_ACTION); return; }
-    if (action == OPEN) { type_key(pad.focus); return; }
-    finish_letter();
-    int row = pad.focus/STRIDE, col = pad.focus%STRIDE;
-    int x = pad.column_x;
-    bool vertical = action == UP || action == DOWN;
-    bool from_letter = pad.keys[pad.focus].legend != NULL;
-    if (action == PREV || action == NEXT)
-        col = (col + (action == NEXT ? 1 : pad.count[row]-1))%pad.count[row];
-    else {
-        do { row = (row+(action == UP ? 5 : 1))%6; } while (!pad.count[row]);
-        int nearest = 500;
-        for (int i=0; i<pad.count[row]; ++i) {
-            int dx = abs(pad.keys[row*STRIDE+i].x-x);
-            if (dx < nearest) { nearest = dx; col = i; }
-        }
-    }
-    focus_key(row*STRIDE+col);
-    // Keep the intended column when traversing the shorter staggered rows.
-    if (vertical && from_letter && pad.keys[pad.focus].legend) pad.column_x = x;
-}
-
-static void cap(int row, int x, int w, int action, const char *str, const char *value)
-{
-    // Only the three compact QWERTY rows use D-pad input exclusively.
-    bool compact = qwerty && !endings && row >= 1 && row <= 3;
-    LV_ASSERT(compact || w >= 48);
-    int id = row*STRIDE+pad.count[row]++;
-    Keycap *k = &pad.keys[id];
-    int y = !row ? 26 : row == 5 ? 416 : 154+65*(row-1);
-    bool go = action == GO;
-    k->action = action;
-    k->x = x+w/2;
-    snprintf(k->text,sizeof(k->text),"%s",value ? value : str);
-    lv_obj_t *b = box(x,y,w,58,go ? (qwerty ? TINT : ACCENT) : CARD,w < 60 ? 10 : 17,-1);
-    k->button = b;
-    if (compact) {
-        k->legend = label(b,0,0,w,str,NAME,TEXT,true);
-        lv_obj_center(k->legend);
-        return;
-    }
-    lv_obj_set_clickable(b,true);
-    lv_obj_set_style_bg_color(b,COLOR(DIM),LV_STATE_PRESSED);
-    lv_obj_add_event_cb(b,clicked,action == SUFFIX ? LV_EVENT_SHORT_CLICKED : LV_EVENT_CLICKED,
-                        (void *)(intptr_t)(id+PAD_ACTION));
-    if (action == SUFFIX) lv_obj_add_event_cb(b,hold_com,LV_EVENT_LONG_PRESSED,NULL);
-    const lv_font_t *font = action == GO ? NAME :
-        (action == ERASE || action == SWITCH || (action == LEAVE && !row)) ? ICON : BODY;
-    lv_obj_t *l = label(b,0,0,w,str,font,go ? (qwerty ? ACCENT : BG) :
-                        action == CASE_KEY || action == NUMBER_KEY || action == SWITCH ? ACCENT : TEXT,true);
-    lv_obj_center(l);
-}
-
-static void keyboard_rows(void)
-{
-    static const char *const suffix[] = {".com",".es",".org",".net",".io",".dev",".app",".co.uk",".eu",".de",".fr",".it"};
-    if (endings) {
-        for (int i=0; i<12; ++i) cap(i/3+1,26+121*(i%3),116,TYPE,suffix[i],NULL);
-        cap(5,104,202,LEAVE,"Cancel",NULL);
-        return;
-    }
-    if (!qwerty) {
-        for (int i=0; i<12; ++i) {
-            int x = 26+121*(i%3), r = 1+i/3;
-            if (i == 9) cap(r,x,116,CASE_KEY,layout == LOWER ? "*  ABC" : "*  abc",NULL);
-            else if (i == 11) cap(r,x,116,NUMBER_KEY,layout == NUMBERS ? "#  ?&" : "#  123",NULL);
-            else {
-                int digit = i == 10 ? 0 : i+1;
-                const char *seq = groups[layout][digit];
-                char legend[12];
-                if (layout >= NUMBERS || digit == 0) strcpy(legend,seq);
-                else snprintf(legend,sizeof(legend),"%d  %.*s",digit,(int)strlen(seq)-1,seq);
-                cap(r,x,116,GROUP,legend,seq);
-            }
-        }
-    } else {
-        static const char *const rows[][3] = {
-            {"qwertyuiop","asdfghjkl","zxcvbnm"},
-            {"QWERTYUIOP","ASDFGHJKL","ZXCVBNM"},
-            {"1234567890","-_.:/?@&=","+%#!~()"}
-        };
-        for (int i=0; i<3; ++i) {
-            const char *row = rows[layout][i];
-            int count = (int)strlen(row);
-            int start = (410 - (count*40-4))/2;
-            for (int j=0; j<count; ++j) {
-                char letter[] = {row[j],0};
-                cap(i+1,start+40*j,36,TYPE,letter,NULL);
-            }
-        }
-        cap(4,17,75,CASE_KEY,layout == LOWER ? "ABC" : "abc",NULL);
-        if (layout == NUMBERS) cap(4,97,68,TYPE,"_",NULL);
-        else cap(4,97,68,NUMBER_KEY,"123",NULL);
-        cap(4,170,72,TYPE,".",NULL);
-        cap(4,247,70,TYPE,"/",NULL);
-        cap(4,322,71,TYPE,"-",NULL);
-    }
-    cap(5,43,86,SUFFIX,".com",NULL);
-    if (qwerty) cap(5,135,86,TYPE,"Space"," ");
-    else cap(5,135,86,COMMIT,"Next",NULL);
-    cap(5,227,60,SWITCH,LV_SYMBOL_KEYBOARD,NULL);
-    cap(5,293,74,GO,"Go",NULL);
+    static const dk_button buttons[]={
+        [UP]=DK_UP,[DOWN]=DK_DOWN,[PREV]=DK_LEFT,[NEXT]=DK_RIGHT,[OPEN]=DK_ACCEPT,[BACK]=DK_BACK
+    };
+    if ((unsigned)action<=BACK) keyboard_result(dk_press(&keyboard,buttons[action],lv_tick_get()));
 }
 
 static void address(void)
 {
     memset(&pad,0,sizeof(pad));
-    pad.active = -1;
-    cap(0,46,60,LEAVE,LV_SYMBOL_LEFT,NULL);
-    if (endings) label(NULL,107,40,196,"Domain ending",BODY,ACCENT,true);
-    else cap(0,114,182,TYPE,searching ? "Space" : "www.",searching ? " " : "www.");
-    cap(0,304,60,ERASE,LV_SYMBOL_BACKSPACE,NULL);
+    pad.revision=dk_layout_revision(&keyboard);
     field = lv_textarea_create(lv_screen_active());
     lv_textarea_set_one_line(field,true);
     lv_textarea_set_max_length(field,URL_SIZE-1);
@@ -1164,12 +1059,9 @@ static void address(void)
     lv_obj_set_pos(field,26,91);
     lv_textarea_set_placeholder_text(field,form_input ? current()->page->form.title : searching ? providers[engine].title : "Web address");
     lv_textarea_set_text(field,draft);
-    lv_textarea_set_cursor_pos(field,LV_TEXTAREA_CURSOR_LAST);
+    lv_textarea_set_cursor_pos(field,dk_cursor(&keyboard));
     lv_obj_add_event_cb(field,field_touched,LV_EVENT_PRESSED,NULL);
-    pad.timer = box(28,146,354,3,ACCENT,1,-1);
-    lv_obj_set_hidden(pad.timer,true);
-    keyboard_rows();
-    focus_key(endings || qwerty ? STRIDE : STRIDE+1);
+    repaint_keyboard();
 }
 
 static void pop(void)
@@ -1320,11 +1212,14 @@ static void navigate(const char *url)
 static void open_field(bool search)
 {
     address_return = mode;
-    draft[0] = 0;
+    dk_config config={.mode=search?DK_SEARCH:DK_URL,.qwerty=qwerty};
+    if (!dk_open(&keyboard,&config,draft,sizeof(draft))) {
+        origin=mode;
+        problem("Could not open keyboard.");
+        return;
+    }
     form_input = false;
     searching = search;
-    endings = false;
-    layout = LOWER;
     mode = ADDRESS;
 }
 
@@ -1526,7 +1421,7 @@ static void input(int action)
 
 static bool can_hold(void)
 {
-    return (mode == ADDRESS && !endings && pad.focus == COM_KEY) ||
+    return (mode == ADDRESS && dk_suffix_focused(&keyboard)) ||
            mode == READING || mode == LINKS || mode == POPULAR || mode == FAVOURITES;
 }
 
@@ -1570,7 +1465,7 @@ static int list_pitch(int y)
     case MENU: case LANGUAGES: return y < 465 ? 60 : 0;
     case SETTINGS: return y>=166 && y<460 ? 69 : 0;
     case THEMES: return y < 459 ? 71 : 0;
-    case ADDRESS: return endings && y >= 154 && y < 410 ? 65 : 0;
+    case ADDRESS: return dk_ending_index(&keyboard)>=0 && y >= 154 && y < 410 ? 65 : 0;
     case LINKS: return y < 465 ? 90 : 0;
     case POPULAR: case PROVIDERS: case FAVOURITES:
         return y < 469 && directory_count() ? 73 : 0;
@@ -1608,13 +1503,9 @@ static void scroll_list(int steps, bool sideways)
         rows=SITE_ROWS;
         count=directory_count();
         break;
-    case ADDRESS: {
-        if (!endings) return;
-        int row=clamp(drag.start/STRIDE + (sideways ? 0 : steps),1,4);
-        int col=clamp(drag.start%STRIDE + (sideways ? steps : 0),0,2);
-        focus_key(row*STRIDE+col);
+    case ADDRESS:
+        keyboard_result(dk_drag_endings(&keyboard,drag.start,sideways?steps:0,sideways?0:steps));
         return;
-    }
     default: return;
     }
     if (!count) return;
@@ -1651,7 +1542,7 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
             case MENU: case LANGUAGES: drag.start=page_action; drag.first=menu_first; break;
             case SETTINGS: drag.start=setting; break;
             case THEMES: drag.start=theme_cell(); break;
-            case ADDRESS: drag.start=pad.focus; break;
+            case ADDRESS: drag.start=dk_ending_index(&keyboard); break;
             case LINKS: drag.start=current()->link; drag.first=current()->first_link; break;
             default: drag.start=directory_index; drag.first=directory_first; break;
             }

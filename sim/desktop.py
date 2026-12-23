@@ -766,6 +766,20 @@ def check_themes():
 def check_browser():
     check_themes()
     tap(140,120)
+    # Move the cursor before a.com, switch layouts and insert the prefix.
+    tap(205,183)
+    tap(84,440)
+    tap(42,115)
+    tap(258,445)
+    tap(200,54)
+    tap(258,445)
+    tap(325,445)
+    assert device.pending()==b"https://www.a.com/",device.pending()
+    device.deliver(None,b"Offline",0,0)
+    image()
+    press("BackSpace")
+    tap(75,54)
+    tap(140,120)
     # Both touch and D-pad support the .com long press.
     device.touch(84,440,1)
     image(800)
