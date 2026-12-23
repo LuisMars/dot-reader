@@ -1,12 +1,28 @@
 # Dot Reader licence notices
 
-Dot Reader is distributed under [GPL-3.0-or-later](LICENSE), with the additional permission below. The project adapts the [Kode app template](https://github.com/kodediy/kode-app-template) for a standalone text browser. The app entry point and simulator adapt code from Hue Dot.
+## Project origins
 
-The build fetches the [Kode SDK](https://github.com/kodediy/kode-sdk/blob/v0.1.5/NOTICE.md) separately. Its component licences include GPL-3.0-or-later, the SIL Open Font License for the UI fonts and separate terms for STMicroelectronics code. Consult the SDK notice and individual dependency licences before distributing a compiled image.
+Dot Reader is an independent application. The following adaptations were made on 22–23 December 2026.
 
-The [article extractor](main/HtmlArticleExtractor.cpp) adapts CrossPoint Reader code by Dave Allie. See the [included MIT licence](main/LICENSE.crosspoint) and the [original source](https://github.com/chrisdiana/crosspoint-reader-rss/blob/db90ff88952abcbb48f0819b8c496d5a857df2fb/lib/HtmlArticleExtractor/HtmlArticleExtractor.cpp). The changes increase text limits, adapt entity decoding and short-page handling, expose text helpers and limit nested content scans.
+- **App and simulator.** The build adapts the [Kode app template](https://github.com/kodediy/kode-app-template). The entry point and simulator adapt [Hue Dot](https://github.com/LuisMars/hue-dot). Dot Reader uses these for a text browser with its own HTTPS client, controls and page layout.
+- **Article extraction.** Chris Diana [added the extractor](https://github.com/chrisdiana/crosspoint-reader-rss/commit/41cd5f1aee52377d634ac25b83e7b1d7165fa8d4) in [crosspoint-reader-rss](https://github.com/chrisdiana/crosspoint-reader-rss), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapted [the source at db90ff8](https://github.com/chrisdiana/crosspoint-reader-rss/tree/db90ff88952abcbb48f0819b8c496d5a857df2fb/lib/HtmlArticleExtractor). Changes include larger text limits, entity decoding, short-page handling, style markers and inline link destinations. The [implementation](main/HtmlArticleExtractor.cpp), [header](main/HtmlArticleExtractor.h) and [style definitions](main/text_style.h) use the MIT licence. The [upstream MIT notice](main/LICENSE.crosspoint) credits Dave Allie, copyright 2025.
 
 The [article fonts](main/reader_fonts.c) contain rasterized subsets of Lato Regular, Bold, Italic and Bold Italic by Łukasz Dziedzic under the [SIL Open Font License 1.1](main/LICENSE.lato). The [generator](tools/reader_fonts.py) uses Pillow and Debian's fonts-lato package. Run `python3 tools/reader_fonts.py` from the project directory to regenerate the font data.
+
+## Publishing Dot Reader
+
+The application as a whole is distributed under [GNU GPL version 3 or later](LICENSE). The additional permission for RFAL and the ST25R3916 driver [below](#additional-permission-under-gnu-gpl-version-3-section-7) also applies to Dot Reader’s own GPL code. Third-party components retain their own terms.
+
+### Sharing source
+
+Keep the GPL, copyright notices, warranty disclaimers, [MIT notice](main/LICENSE.crosspoint) and [font licence](main/LICENSE.lato) with the code. Identify changes and their dates when publishing a modified version. See [GPL sections 4 and 5](https://spdx.org/licenses/GPL-3.0-or-later.html). The source repository excludes downloaded SDK components.
+
+### Sharing a firmware download
+
+1. Record the exact source revision, configuration, [dependency versions](dependencies.lock), toolchain and build instructions. Check the linked components for that build. The [Kode SDK v0.1.5 notice](https://github.com/kodediy/kode-sdk/blob/v0.1.5/NOTICE.md) covers Kode code, QP/C, the UI fonts, artwork and ST components. Check separately downloaded dependencies as well.
+2. For the download method in GPL section 6(d), offer the matching Corresponding Source at no extra charge with clear directions beside the binary. Include required dependency sources and build scripts. A moving branch or dependency list alone cannot identify and supply the whole build. Include installation information where GPL section 6 requires it.
+3. Supply the applicable licence texts and notices alongside the download. Where the build uses ST’s RFAL or ST25R3916 code, include the corresponding parts under [ST’s SLA0051](https://github.com/kodediy/kode-sdk/blob/v0.1.5/components/kdrv/rfal/LICENSE.txt) with their notices. The section 7 permission leaves those terms in force.
+4. Check [Kode’s trademark guidelines](https://github.com/kodediy/.github/blob/main/TRADEMARKS.md) for the name and artwork. Describe compatibility without implying endorsement.
 
 ## Original template notice
 

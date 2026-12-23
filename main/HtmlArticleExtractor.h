@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// Adapted December 2026 from Chris Diana’s crosspoint-reader-rss fork.
+// See LICENSE.crosspoint for the original MIT notice and ../NOTICE.md for provenance.
 #include <string_view>
 #pragma once
 

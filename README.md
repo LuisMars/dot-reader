@@ -6,6 +6,14 @@ A standalone text browser for Kode Dot. The ESP32-P4 connects to a site over HTT
 
 **Prototype 00.00.10** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
+## Origins and licence
+
+Dot Reader is an independent Kode Dot app built from the [Kode app template](https://github.com/kodediy/kode-app-template), with startup and simulator code adapted from [Hue Dot](https://github.com/LuisMars/hue-dot).
+
+The article extractor comes from [Chris Diana’s RSS fork](https://github.com/chrisdiana/crosspoint-reader-rss) of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapts that component for longer articles, formatting and tappable links. The browser has its own networking, page layout and controls.
+
+The application uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permission](NOTICE.md#additional-permission-under-gnu-gpl-version-3-section-7). The extractor retains its [MIT licence](main/LICENSE.crosspoint) and the article fonts retain the [SIL Open Font License](main/LICENSE.lato). See [credits and publishing instructions](NOTICE.md) before sharing a build.
+
 ## Try it
 
 After [building the app](#build-and-test), run `./simulator.sh` to open a desktop window. The simulator runs the same C UI and C++ parser. Python supplies the display, touch events and direct HTTPS requests for desktop testing. It needs Python 3 with Tk, GCC and G++, Ninja, CMake and the dependencies from an ESP-IDF build.
