@@ -1,4 +1,20 @@
-# Dot Reader hardware tests
+# Dot Browser hardware tests
+
+## 00.00.17
+
+On 23 December 2026 an ESP32-P4 revision 3.2 ran Dot Browser from commit `ed787f5`. The app ID remains `dot_reader`. The single 4,161,600-byte image at `0x1a00000` had SHA-256 `e9792fe40ca0ee24a38ddda7d4f4e7cc7922efeb62dfd85c048aa0d13882ba60`. Fast flash verification failed. The automatic full rewrite verified successfully. A fresh console connection confirmed the exact version banner and the Dot Browser home screen.
+
+The Dot fetched the MDN image demo over Wi-Fi. Its 800 × 464 and 480 × 320 JPEGs opened in the gallery. The D-pad zoomed and panned the first photo and moved to the second. A swipe back restored the first screenshot byte for byte. B restored the same reading position. The direct W3C PNG opened at 72 × 48 and B returned to the selected link.
+
+The multi-tap keypad entered `en.wikipedia.org/wiki/Red_panda`. The article loaded its 250 × 166 lead photo automatically from Wikimedia. The gallery reported 20 items. Right displayed the conservation graphic and Left restored the first image. Returning to the article and hiding and restoring images both reproduced the original article screenshot byte for byte. Dark labels on the conservation graphic were hard to read against the Black theme.
+
+Switching to QWERTY, entering `qw` with the D-pad and pressing B left `q`. Switching back to multi-tap preserved the letter. Reopening the editor showed the original keypad. Guide displayed the quotation, highlights, strikethrough, tables and accented text. Left restored the prior Guide page byte for byte.
+
+After a restart the keypad matched the original screenshot. Two further cycles opened both MDN photos and the direct W3C logo. All six captures matched their respective originals. After returning from the PNG, free heap was 30,494,259 bytes on the first cycle and 30,492,855 on the second. Both samples showed 278,047 bytes of free internal memory and zero failed allocations. This was a short test. The browser finished on its original home screen.
+
+The USB console supplied touch and button events. Screenshots remained local. This run did not verify the separate KodeOS launcher icon or physical touch comfort. KodeOS warned about the C5 radio version during startup, although the live requests above succeeded. On a device short of app space, installing the browser can evict other apps without keeping a copy.
+
+## Earlier Dot Reader builds
 
 On 22 December 2026, an ESP32-P4 revision 3.2 ran Dot Reader over its own Wi-Fi connection. The USB console supplied button events and captured the display. The firmware fetched and parsed each page on the Dot. The host simulator was separate.
 

@@ -6,7 +6,7 @@ A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over 
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.17** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. Hardware testing of the shared keyboard and image viewer is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.17** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. The [physical Kode Dot tests](evidence/DEVICE.md) cover both keyboards, live JPEG and PNG downloads, gallery navigation, zoom and pan. The app supports touch gestures, D-pad reading, a site directory and favourites. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## App icon
 
@@ -145,7 +145,7 @@ Use a free serial port. Replace `/dev/ttyACM0` with your port. The chip check re
 python -m esptool --chip esp32p4 -p /dev/ttyACM0 --after hard-reset chip-id
 ```
 
-Confirm the chip is an ESP32-P4. Installation replaces the active test app. Wait for KodeOS to finish installing the image before opening a console.
+Confirm the chip is an ESP32-P4. Installation replaces the active test app. KodeOS can also remove other apps when storage is low. Check free space and keep backups before installing. Wait for KodeOS to finish installing the image before opening a console.
 
 ```bash
 idf.py -p /dev/ttyACM0 flash
