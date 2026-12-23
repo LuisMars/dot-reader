@@ -48,12 +48,18 @@ static int theme_cell(void)
 #define DIM palettes[theme].dim
 #define GOLD palettes[theme].warning
 #define TINT palettes[theme].tint
+// Reading accents stay independent of the monochrome navigation controls.
+#define INK (theme==THEME_BLACK ? 0x7ad8ff : ACCENT)
+#define QUOTE_INK (theme==THEME_BLACK ? 0xc3acff : ACCENT)
+#define QUOTE_BG (theme==THEME_BLACK ? 0x33284c : TINT)
+#define TABLE_BG (theme==THEME_BLACK ? 0x192430 : CARD)
+#define TABLE_HEAD (theme==THEME_BLACK ? 0x29445d : TINT)
 #define COLOR(n) lv_color_hex(n)
 
 enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS };
 enum { TO_HOME = 10, SHOW_MENU, DIRECTORY_ACTION, USE_FORM, SHOW_LINKS, LOAD_MORE, PICK_LANGUAGE, ITEM = 20 };
 enum { WIDTH = 352, SITE_ROWS = 5, LINK_ROWS = 4, MENU_ROWS = 6, HISTORY = 4 };
-typedef struct { unsigned byte; int previous; unsigned char style, block, indent; } Line;
+typedef struct { unsigned byte; int previous; uint16_t style; unsigned char block, indent; } Line;
 typedef struct {
     Page *page;
     Line *lines;
@@ -73,6 +79,8 @@ static const char welcome[] =
     "<p>Tap <a href='https://example.com/'>Example Domain</a> to try a link.</p>"
     "<p>Try the <a href='https://cbracco.github.io/html5-test-page/'>HTML5 Test Page</a> "
     "or read <a href='https://classless.de/'>A Short Classless Article</a>.</p>"
+    "<h2>Reading styles</h2><blockquote>Every page is a new beginning.</blockquote>"
+    "<p>Use <kbd>A</kbd> to follow a link. Look for <mark>highlights</mark> and <del>edits</del>.</p>"
     "<table><tr><th>Button</th><th>Action</th></tr>"
     "<tr><td>Red B</td><td>Back</td></tr><tr><td>Blue A</td><td>Select</td></tr></table>"
     "<h2>Typing</h2><p>Red B erases a letter. Hold .com for other endings. Select the keyboard icon to switch layouts.</p>"
@@ -368,7 +376,7 @@ static bool draw_table_line(const char *s, int y, bool heading, bool draw)
     size_t len = strcspn(s,"\n");
     if (len>240) return false;
     // Use the wrapping renderer for linked cells so their text stays interactive.
-    for (size_t i=0; i<len; ++i) if (s[i]>=STYLE_CHANGE && s[i]<32) return false;
+    for (size_t i=0; i<len; ++i) if ((s[i]>=STYLE_CHANGE && s[i]<32) || s[i]==EXTRA_CHANGE) return false;
     char row[241];
     memcpy(row,s,len);
     row[len]=0;
@@ -381,9 +389,10 @@ static bool draw_table_line(const char *s, int y, bool heading, bool draw)
     lv_text_get_size(&b,right,font,0,0,WIDTH,LV_TEXT_FLAG_NONE);
     if (a.x>151 || b.x>171 || a.y>font->line_height || b.y>font->line_height) return false;
     if (draw) {
-        lv_obj_t *r = box(29,y,WIDTH,font->line_height+4,heading ? TINT : CARD,6,-1);
-        label(r,8,2,151,row,font,heading ? ACCENT : SUB,false);
-        label(r,172,2,171,right,font,TEXT,false);
+        lv_obj_t *r = box(29,y,WIDTH,font->line_height+4,heading ? TABLE_HEAD : TABLE_BG,6,-1);
+        box(191,y+4,2,font->line_height-4,heading ? INK : DIM,0,-1);
+        label(r,8,2,151,row,font,heading ? INK : TEXT,false);
+        label(r,172,2,171,right,font,heading ? INK : TEXT,false);
     }
     return true;
 }
@@ -403,7 +412,8 @@ static const lv_font_t *reading_font(int block, int style)
     int size=text_size;
     if (block==TITLE_BLOCK) size=clamp(size+5,0,TEXT_SIZES-1);
     if (block==SECTION_BLOCK) size=clamp(size+2,0,TEXT_SIZES-1);
-    if (block==CAPTION_BLOCK) size=clamp(size-2,0,TEXT_SIZES-1);
+    if (block==CAPTION_BLOCK || (style&STYLE_SMALL)) size=clamp(size-2,0,TEXT_SIZES-1);
+    if (style&(STYLE_SUB|STYLE_SUP)) size=clamp(size-4,0,TEXT_SIZES-1);
     if (heading(block) || block==TABLE_HEADER) style|=STYLE_BOLD;
     if (block==QUOTE_BLOCK || block==CAPTION_BLOCK) style|=STYLE_ITALIC;
     return reader_fonts[size][style&3];
@@ -418,6 +428,22 @@ static void follow_link(lv_event_t *event)
     navigate(url);
 }
 
+// Width measurement and painting must consume identical style bytes.
+static unsigned read_style(const char *s, int *style)
+{
+    unsigned char c=*s;
+    if (c>=STYLE_CHANGE && c<32) {
+        *style=(*style&~15) | (c-STYLE_CHANGE);
+        return 1;
+    }
+    if (c==EXTRA_CHANGE) {
+        if (s[1]<'A' || s[1]>'p') return 1;
+        *style=(*style&15) | ((s[1]-'A')<<4);
+        return 2;
+    }
+    return 0;
+}
+
 // Measure and draw with the same glyph advances. Save the style at every
 // soft wrap so moving backwards never requires a matching opening tag.
 static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
@@ -427,7 +453,19 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
     int block=line->block, style=line->style;
     bool first=block_marker(*s);
     if (first) block=*s++;
-    int height=reading_font(block,style)->line_height;
+    int height=reading_font(block,0)->line_height;
+    if (s[0]==EXTRA_CHANGE && s[1]=='~') {
+        if (draw) {
+            box(50,y+height/3,131,2,DIM,1,-1);
+            box(229,y+height/3,131,2,DIM,1,-1);
+            box(201,y+height/3-3,8,8,INK,4,-1);
+        }
+        next->byte=(unsigned)(s-text)+2;
+        while (text[next->byte]=='\n') ++next->byte;
+        next->block=next->indent=0;
+        next->style=style;
+        return height*2/3;
+    }
     int em=text_pixels(text_size);
     int leading=heading(block) ? 1 : (em+3)/7;
     next->indent=0;
@@ -435,12 +473,14 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
         draw_table_line(s,y,block==TABLE_HEADER,draw)) {
         next->byte=(unsigned)(s-text)+strcspn(s,"\n");
         next->style=next->block=0;
+        unsigned end=next->byte;
         while (text[next->byte]=='\n') ++next->byte;
-        return height+7;
+        return height+7+(next->byte>end+1 ? em/4 : 0);
     }
 
     // Keep the marker in the margin and align every continuation to the text.
-    int inset=block==QUOTE_BLOCK ? 19 : line->indent;
+    bool table=block==TABLE_ROW || block==TABLE_HEADER;
+    int inset=block==QUOTE_BLOCK ? 37 : table ? 10 : line->indent;
     if (block==LIST_BLOCK && first) {
         size_t bytes=strcspn(s," \n");
         if (bytes && bytes<10 && s[bytes]==' ') {
@@ -451,21 +491,23 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
             lv_text_attributes_t attributes={0};
             int marker_width=lv_text_get_width(marker,bytes,font,&attributes);
             inset=clamp(marker_width+em/3,em,110);
-            if (draw) label(NULL,29,y,inset,marker,font,ACCENT,false);
+            if (draw) label(NULL,29,y,inset,marker,font,INK,false);
             s+=bytes+1;
         }
     }
-    int available=WIDTH-inset-6-(block==QUOTE_BLOCK ? 10 : 0);
+    int available=WIDTH-inset-6-((block==QUOTE_BLOCK || table) ? 8 : 0);
     uint32_t n=0, space=0;
     int width=0, mask=style, space_mask=0;
     while (s[n] && s[n]!='\n') {
         unsigned char c=s[n];
-        if (c>=STYLE_CHANGE && c<32) { mask=c-STYLE_CHANGE; ++n; continue; }
+        unsigned change=read_style(s+n,&mask);
+        if (change) { n+=change; continue; }
         if (c==' ' && width) { space=n; space_mask=mask; }
         unsigned before=n;
         uint32_t cp=lv_text_encoded_next(s,&n);
-        if (cp==CELL_BREAK) cp=':';
-        int advance=lv_font_get_glyph_width(reading_font(block,mask),cp,0);
+        const lv_font_t *measure=reading_font(block,mask);
+        int advance=cp==CELL_BREAK ? lv_font_get_glyph_width(measure,':',0)+lv_font_get_glyph_width(measure,' ',0)
+                                   : lv_font_get_glyph_width(measure,cp,0);
         if (width && width+advance>available) {
             n=space ? space : before;
             if (space) mask=space_mask;
@@ -475,14 +517,18 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
     }
     if (draw && width) {
         if (block==QUOTE_BLOCK) {
-            box(29,y-2,WIDTH,height+leading,CARD,0,-1);
-            box(29,y-2,4,height+leading,ACCENT,0,-1);
+            box(29,y-2,WIDTH,height+leading,QUOTE_BG,0,-1);
+            box(29,y-2,5,height+leading,QUOTE_INK,0,-1);
+            if (first || y==106)
+                label(NULL,37,y,28,"\"",reader_fonts[TEXT_SIZES-1][STYLE_BOLD],QUOTE_INK,true);
+        } else if (table) {
+            box(29,y-2,WIDTH,height+leading,block==TABLE_HEADER ? TABLE_HEAD : TABLE_BG,0,-1);
         }
         int x=29+inset;
         uint32_t i=0;
         while (i<n) {
-            unsigned char c=s[i];
-            if (c>=STYLE_CHANGE && c<32) { style=c-STYLE_CHANGE; ++i; continue; }
+            unsigned change=read_style(s+i,&style);
+            if (change) { i+=change; continue; }
             const lv_font_t *font=reading_font(block,style);
             const char *url=(style&STYLE_LINK) ? inline_url(page,(unsigned)(s-text)+i) : NULL;
             char run[192];
@@ -490,22 +536,34 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
             unsigned bytes=0;
             while (i<n && bytes<sizeof(run)-4) {
                 unsigned char t=s[i];
-                if (t>=STYLE_CHANGE && t<32) break;
+                if ((t>=STYLE_CHANGE && t<32) || t==EXTRA_CHANGE) break;
                 unsigned from=i;
                 uint32_t cp=lv_text_encoded_next(s,&i);
-                if (cp==CELL_BREAK) { cp=':'; run[bytes++]=':'; }
+                if (cp==CELL_BREAK) {
+                    run[bytes++]=':';
+                    run[bytes++]=' ';
+                    w+=lv_font_get_glyph_width(font,':',0);
+                    cp=' ';
+                }
                 else { memcpy(run+bytes,s+from,i-from); bytes+=i-from; }
                 w+=lv_font_get_glyph_width(font,cp,0);
             }
             run[bytes]=0;
-            if (style&STYLE_MARK && w) box(x-2,y+1,w+4,height-1,TINT,6,-1);
-            int color=style&STYLE_MARK ? GOLD : heading(block) || url ? ACCENT :
-                      block==CAPTION_BLOCK ? SUB : TEXT;
-            lv_obj_t *l=label(NULL,x,y,w+6,run,font,color,false);
+            bool mark=style&STYLE_MARK, code=style&STYLE_CODE;
+            if ((mark || code) && w)
+                box(x-2,y+1,w+4,height-1,mark ? GOLD : TABLE_HEAD,5,-1);
+            int color=mark ? BG : url ? INK : code ? GOLD :
+                      block==CAPTION_BLOCK ? QUOTE_INK :
+                      block==TABLE_HEADER || block==SECTION_BLOCK ? INK :
+                      heading(block) ? ACCENT : TEXT;
+            int baseline=height-font->line_height;
+            int offset=style&STYLE_SUP ? -2 : style&STYLE_SUB ? baseline+2 : baseline;
+            lv_obj_t *l=label(NULL,x,y+offset,w+6,run,font,color,false);
             lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_CLIP);
+            int decor=style&STYLE_STRIKE ? LV_TEXT_DECOR_STRIKETHROUGH : LV_TEXT_DECOR_NONE;
+            if ((url && !page->feed) || (style&STYLE_UNDER)) decor|=LV_TEXT_DECOR_UNDERLINE;
+            if (decor) lv_obj_set_style_text_decor(l,decor,0);
             if (url && w) {
-                if (!page->feed)
-                    lv_obj_set_style_text_decor(l,LV_TEXT_DECOR_UNDERLINE,0);
                 lv_obj_set_clickable(l,true);
                 lv_obj_set_ext_click_area(l,3);
                 lv_obj_set_style_text_color(l,COLOR(GOLD),LV_STATE_PRESSED);
@@ -530,12 +588,13 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
     bool paragraph=next->byte>=2 && text[next->byte-2]=='\n';
     int gap=paragraph ? em*3/5 : leading;
     if (block==LIST_BLOCK && following==LIST_BLOCK) gap=em/4;
+    if (table && (following==TABLE_ROW || following==TABLE_HEADER)) gap=leading+3+(paragraph ? em/4 : 0);
     if (heading(block)) gap=em/3;
     if (heading(following)) gap=em*3/4;
     if (following==CAPTION_BLOCK || block==CAPTION_BLOCK) gap=em/3;
     if (block==TITLE_BLOCK) {
         gap=em/2;
-        if (draw) box(29,y+height+3,em*2,3,ACCENT,1,-1);
+        if (draw) box(29,y+height+3,em*2,3,INK,1,-1);
     }
     return height+gap;
 }
@@ -584,7 +643,7 @@ static bool heading_fits(const Page *p, Line start, int y)
     } while (heading(start.block));
     int code=p->text[start.byte];
     int block=block_marker(code) ? code : 0;
-    return y+reading_font(block,start.style)->line_height<=452;
+    return y+reading_font(block,0)->line_height<=452;
 }
 
 static void article(Visit *v)
@@ -617,7 +676,7 @@ static void article(Visit *v)
     while (p->text[line->byte]) {
         int c=p->text[line->byte];
         int block=block_marker(c) ? c : line->block;
-        int height=reading_font(block,line->style)->line_height;
+        int height=reading_font(block,0)->line_height;
         if (y+height+(block==TABLE_ROW || block==TABLE_HEADER ? 4 : 0)>452) break;
         if (heading(c) && line!=first && !heading_fits(p,*line,y)) break;
         if (block==TABLE_HEADER && v->next>v->pos && y+2*(height+7)>458) break;

@@ -4,7 +4,7 @@ A standalone text browser for Kode Dot. The ESP32-P4 connects to a site over HTT
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.11** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.12** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
@@ -37,6 +37,14 @@ Open **Guide** and press **A**. Select a page with the D-pad and A, or tap its r
 - [Example Domain](https://example.com/) is a quick check for HTTPS and navigation.
 
 ![Simulator samples showing a quote, hanging list indents, a caption and inline code](evidence/reading.png)
+
+### Reading styles
+
+Black keeps a pure black page and white body text. Links and table headings use light blue. A shaded panel, quotation mark and purple rule distinguish block quotes. Gold highlights, struck text, superscripts and subscripts remain visible in running text.
+
+[HTML element coverage and table limitations](evidence/HTML.md) describes the extraction checks. The desktop suite also turns pages forward and back in all 120 combinations of theme and text size.
+
+![Black theme with quotations, highlights and three table layouts](evidence/styles.png)
 
 ### Site directory
 

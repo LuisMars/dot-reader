@@ -84,7 +84,7 @@ static string display(View text, size_t limit, bool lines = false)
         unsigned char c = text[i];
         if (c < 128) {
             ++i;
-            if (lines && ((c >= 1 && c <= LINK_TARGET) || (c >= LIST_BLOCK && c <= 31))) result += c;
+            if (lines && ((c >= 1 && c <= LINK_TARGET) || (c >= LIST_BLOCK && c <= 31) || c == EXTRA_CHANGE)) result += c;
             else if (c == '\n' && lines) result += '\n';
             else if (c <= 32 || c == 127) {
                 if (!result.empty() && result.back() != ' ' && result.back() != '\n') result += ' ';
@@ -128,27 +128,7 @@ static string display(View text, size_t limit, bool lines = false)
     return result;
 }
 
-static string attribute(View tag, View key)
-{
-    size_t i = 0;
-    while (i < tag.size()) {
-        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
-        size_t start = i;
-        while (i < tag.size() && !isspace((unsigned char)tag[i]) && tag[i] != '=') ++i;
-        bool match = i-start == key.size() && lowercase(string(tag.substr(start,key.size()))) == key;
-        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
-        if (i == tag.size() || tag[i] != '=') continue;
-        ++i;
-        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
-        if (i == tag.size()) break;
-        char quote = tag[i] == '"' || tag[i] == '\'' ? tag[i++] : 0;
-        start = i;
-        while (i < tag.size() && (quote ? tag[i] != quote : !isspace((unsigned char)tag[i]))) ++i;
-        if (match && i - start < URL_SIZE) return html::entities(string(tag.substr(start, i-start)));
-        if (quote) ++i;
-    }
-    return {};
-}
+using html::attribute;
 
 // Keep destinations for the readable article independent of the 60-entry
 // directory, which may already be filled by the site's navigation.
@@ -374,18 +354,26 @@ Page *failure(const char *message)
 // A two-column table stays a table. Wider rows become header/value pairs.
 static string tables(View input)
 {
-    if (input.find_first_of("\2\3")==View::npos) return string(input);
+    if (input.find_first_of("\2\3")==View::npos && input.find("\177|")==View::npos)
+        return string(input);
     string out;
-    string headers[16];
+    // Views point into the unmodified input. Keep complete header markup so
+    // a long UTF-8 header or linked label cannot be cut mid-character.
+    std::vector<View> headers;
     bool was_table = false;
     while (!input.empty() && out.size()<MAX_TEXT) {
         size_t end = input.find('\n');
         View line = input.substr(0,end);
         input.remove_prefix(end==View::npos ? input.size() : end+1);
+        if (line=="\177|") {
+            headers.clear();
+            was_table=true;
+            continue;
+        }
         if (line.empty() && was_table) continue;
-        if (line.empty() || (line[0]!=2 && line[0]!=3)) {
+        if (line.empty() || (line[0]!=TABLE_ROW && line[0]!=TABLE_HEADER)) {
             if (was_table) {
-                for (string &h : headers) h.clear();
+                headers.clear();
                 out += '\n';
             }
             was_table = false;
@@ -394,36 +382,39 @@ static string tables(View input)
             continue;
         }
         was_table = true;
-        View cells[16];
-        size_t count = 0;
-        bool heading = line[0] == 3 && line.find('\2') == View::npos;
-        while (!line.empty() && count<16) {
+        bool heading = line[0]==TABLE_HEADER && line.find(TABLE_ROW)==View::npos;
+        size_t second=line.find_first_of("\2\3",1);
+        bool wide=second!=View::npos && line.find_first_of("\2\3",second+1)!=View::npos;
+        if (heading) headers.clear();
+        // Keep the existing two-column representation for compact rows.
+        // For wider rows, preserve all values, even past the header cache.
+        size_t column=0;
+        while (!line.empty() && out.size()<MAX_TEXT) {
             line.remove_prefix(1);
-            size_t split = line.find_first_of("\2\3");
-            View cell = line.substr(0,split);
+            size_t split=line.find_first_of("\2\3");
+            View cell=line.substr(0,split);
             while (!cell.empty() && cell.front()==' ') cell.remove_prefix(1);
             while (!cell.empty() && cell.back()==' ') cell.remove_suffix(1);
-            cells[count++] = cell;
-            if (split == View::npos) break;
-            line.remove_prefix(split);
-        }
-        if (count == 1 && cells[0].empty()) continue;
-        if (count<=2) {
-            out += heading ? '\3' : '\2';
-            out += cells[0];
-            if (count == 2) { out += '\4'; out += cells[1]; }
-            out += '\n';
-        } else if (heading) {
-            for (size_t i=0;i<count;++i) headers[i]=cells[i].substr(0,128);
-        } else {
-            for (size_t i=0;i<count;++i) {
-                out += '\2';
-                if (!headers[i].empty()) { out += headers[i]; out += '\4'; }
-                out += cells[i];
+            if (!wide) {
+                if (!column && split==View::npos && cell.empty()) break;
+                out += char(column ? CELL_BREAK : heading ? TABLE_HEADER : TABLE_ROW);
+                out += cell;
+            } else if (heading && column<64) {
+                headers.push_back(cell);
+            } else {
+                out += char(heading ? TABLE_HEADER : TABLE_ROW);
+                if (column<headers.size() && !headers[column].empty()) {
+                    out += headers[column];
+                    out += char(CELL_BREAK);
+                }
+                out += cell;
                 out += '\n';
             }
-            out += '\n';
+            ++column;
+            if (split==View::npos) break;
+            line.remove_prefix(split);
         }
+        if (column && (!wide || !heading)) out += '\n';
     }
     if (out.size()>MAX_TEXT) {
         size_t n = MAX_TEXT;
@@ -477,7 +468,7 @@ static void clean_markup(string &src)
                 }
                 if (i==stop) break;
                 ++i;
-                if (tag=="<sup") {
+                if (tag=="<sup" && View(lower).substr(first,i-first).find("reference")!=View::npos) {
                     size_t close = lower.find("</sup>",i);
                     if (close<stop) i=close+6;
                 } else if (tag=="<a") {

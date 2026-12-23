@@ -209,7 +209,7 @@ std::string decodeEntities(const std::string& text) {
       const char* start = lower.c_str() + (base == 16 ? 2 : 1);
       const unsigned long cp = strtoul(start, &end, base);
       if (end && *end == '\0') {
-        appendUtf8(out, cp<32 ? 32 : cp);
+        appendUtf8(out, cp<32 || cp==127 ? 32 : cp);
       }
     } else {
       out.push_back('&');
@@ -425,12 +425,18 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
     out.reserve(std::min<size_t>(html.size(), 2048));
     bool lastSpace = false, inRow = false;
     bool listLead = false, inPre = false;
-    int list[16] = {}, level = 0, quotes = 0, depth[4] = {};
+    int list[16] = {}, level = 0, quotes = 0, depth[10] = {};
     auto inlineStyle = [&](int bit, bool closing) {
       depth[bit] = std::max(0,depth[bit] + (closing ? -1 : 1));
+      if (!rich) return;
       unsigned mask = 0;
-      for (int j=0; j<4; ++j) if (depth[j]) mask |= 1U<<j;
-      if (rich) out += char(STYLE_CHANGE | mask);
+      for (int j=0; j<10; ++j) if (depth[j]) mask |= 1U<<j;
+      if (bit<4) out += char(STYLE_CHANGE | (mask&15));
+      else {
+        if (mask&STYLE_SUP) mask &= ~STYLE_SUB;
+        out += char(EXTRA_CHANGE);
+        out += char('A'+(mask>>4));
+      }
     };
 
     for (size_t i = 0; i < html.size(); i++) {
@@ -441,7 +447,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         if (tagEnd == std::string::npos) break;
         const std::string tagLower =
             toLowerAscii(std::string(html.substr(i + 1, std::min<size_t>(tagEnd - i - 1, 32))));
-        const char* skipTags[] = {"head", "script", "style", "noscript", "svg", "nav", "footer", "aside", "template", "iframe"};
+        const char* skipTags[] = {"head", "script", "style", "svg", "nav", "footer", "aside", "template", "iframe", "datalist"};
         bool skipped = false;
         for (const char* skipTag : skipTags) {
           if (tagMatches(tagLower, skipTag)) {
@@ -466,7 +472,24 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         // Internal block markers are consumed by the device layout code.
         const auto tag = tagLower.substr(0,tagLower.find_first_of(" \t\r\n"));
         if (tag!="p") listLead=false;
-        if (tag == "tr") {
+        bool closing = !tag.empty() && tag[0]=='/';
+        std::string_view name = std::string_view(tag).substr(closing ? 1 : 0);
+        // Emit the quote marker before any inline style or link destination.
+        if (rich && quotes && !inRow && !closing && name!="p" && name!="div" &&
+            name!="blockquote" && name!="br" && (out.empty() || out.back()=='\n'))
+          out += char(QUOTE_BLOCK);
+        if (tag=="img") {
+          auto alt = HtmlArticleExtractor::attribute(html.substr(i+4,tagEnd-i-4),"alt");
+          if (!alt.empty()) {
+            appendSpace(out);
+            if (rich) out+='[';
+            for (unsigned char ch : alt) if (ch>=32 && ch!=127) out+=char(ch);
+            if (rich) out+=']';
+          }
+        } else if (tag=="table") {
+          appendBreak(out);
+          if (rich) { out += char(EXTRA_CHANGE); out += '|'; appendBreak(out); }
+        } else if (tag == "tr") {
           appendBreak(out);
           inRow = true;
         } else if (tag == "/tr" || tag == "/table") {
@@ -484,15 +507,33 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
               inlineStyle(2,false);
             }
           }
+        } else if (name=="b" || name=="strong") {
+          inlineStyle(0,closing);
+        } else if (name=="i" || name=="em" || name=="cite" || name=="var" || name=="dfn") {
+          inlineStyle(1,closing);
+        } else if (name=="mark") {
+          inlineStyle(3,closing);
+        } else if (name=="code" || name=="kbd" || name=="samp") {
+          inlineStyle(4,closing);
+        } else if (name=="s" || name=="del") {
+          inlineStyle(5,closing);
+        } else if (name=="ins" || name=="u") {
+          inlineStyle(6,closing);
+        } else if (name=="small" || name=="sub" || name=="sup") {
+          inlineStyle(name=="small" ? 7 : name=="sub" ? 8 : 9,closing);
+        } else if (name=="q") {
+          if (!closing) out += "«";
+          inlineStyle(1,closing);
+          if (closing) out += "»";
         } else if (inRow) {
-          if (tag == "br" || tag == "/p") appendSpace(out);
+          if (tag=="br" || tag=="/p" || tag=="br/") appendSpace(out);
         } else if (tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6') {
           appendBreak(out);
           if (rich) out += char(tag[1]=='1' ? TITLE_BLOCK : tag[1]=='2' ? SECTION_BLOCK : MINOR_BLOCK);
-        } else if (tag=="ol" || tag=="ul") {
+        } else if (tag=="ol" || tag=="ul" || tag=="menu") {
           appendBreak(out);
           if (level<16) list[level++]=tag=="ol" ? 1 : 0;
-        } else if (tag=="/ol" || tag=="/ul") {
+        } else if (tag=="/ol" || tag=="/ul" || tag=="/menu") {
           if (level) --level;
           appendBreak(out);
         } else if (tag=="li") {
@@ -504,12 +545,17 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         } else if (tag=="p" && listLead) {
           // A paragraph wrapper inside a list item belongs beside its marker.
           listLead = false;
-        } else if (tag=="dt" || tag=="summary") {
+        } else if (tag=="dt" || tag=="summary" || tag=="legend") {
           appendBreak(out);
           if (rich) out += char(MINOR_BLOCK);
         } else if (tag=="dd" || tag=="/dd" || tag=="/dt" || tag=="/summary" ||
-                   tag=="hr" || tag=="hr/" || tag=="section" || tag=="/section") {
+                   tag=="/legend" || name=="section" || name=="address" || name=="details" ||
+                   name=="article" || name=="figure" || name=="fieldset" || name=="header" ||
+                   name=="option" || name=="dialog" || name=="button" || name=="textarea") {
           appendBreak(out);
+        } else if (tag=="hr" || tag=="hr/") {
+          appendBreak(out);
+          if (rich) { out += char(EXTRA_CHANGE); out += '~'; appendBreak(out); }
         } else if (tag=="figcaption" || tag=="caption") {
           appendBreak(out);
           if (rich) out += char(CAPTION_BLOCK);
@@ -521,12 +567,6 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
           appendBreak(out);
         } else if (tag=="br" || tag=="br/") {
           if (!out.empty() && out.back()!='\n') out += '\n';
-        } else if (tag=="b" || tag=="strong" || tag=="/b" || tag=="/strong") {
-          inlineStyle(0,tag[0]=='/');
-        } else if (tag=="i" || tag=="em" || tag=="cite" || tag=="/i" || tag=="/em" || tag=="/cite") {
-          inlineStyle(1,tag[0]=='/');
-        } else if (tag=="mark" || tag=="/mark" || tag=="code" || tag=="/code") {
-          inlineStyle(3,tag[0]=='/');
         } else if (tag == "p" || tag == "/p" || tag == "/div" || tag == "/li" ||
                    tag=="/figcaption" || tag == "/caption" ||
                    (tag.size() == 3 && tag[0] == '/' && tag[1] == 'h' && tag[2] >= '1' && tag[2] <= '6')) {
@@ -548,7 +588,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
       } else {
         listLead = false;
         if (rich && quotes && !inRow && (out.empty() || out.back()=='\n')) out += char(QUOTE_BLOCK);
-        if (static_cast<unsigned char>(c)>=32) out.push_back(c);
+        if (static_cast<unsigned char>(c)>=32 && c!=127) out.push_back(c);
         lastSpace = false;
       }
     }
@@ -767,6 +807,28 @@ std::string_view selectReadableContent(std::string_view html) {
 // --- end Readability scoring ---
 
 }  // namespace
+
+std::string HtmlArticleExtractor::attribute(std::string_view tag, std::string_view key)
+{
+    size_t i = 0;
+    while (i < tag.size()) {
+        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
+        size_t start = i;
+        while (i < tag.size() && !isspace((unsigned char)tag[i]) && tag[i] != '=') ++i;
+        bool match = i-start == key.size() && toLowerAscii(std::string(tag.substr(start,key.size()))) == key;
+        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
+        if (i == tag.size() || tag[i] != '=') continue;
+        ++i;
+        while (i < tag.size() && isspace((unsigned char)tag[i])) ++i;
+        if (i == tag.size()) break;
+        char quote = tag[i] == '"' || tag[i] == '\'' ? tag[i++] : 0;
+        start = i;
+        while (i < tag.size() && (quote ? tag[i] != quote : !isspace((unsigned char)tag[i]))) ++i;
+        if (match && i - start < 512) return entities(std::string(tag.substr(start, i-start)));
+        if (quote) ++i;
+    }
+    return {};
+}
 
 void HtmlArticleExtractor::appendLinkOffset(std::string& out, unsigned offset) {
   // Five nonprinting nibbles survive entity and whitespace cleanup.

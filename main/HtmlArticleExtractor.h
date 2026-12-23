@@ -8,6 +8,7 @@
 #include <functional>
 
 namespace HtmlArticleExtractor {
+std::string attribute(std::string_view tag, std::string_view key);
 std::string plain(std::string_view html);
 std::string entities(const std::string& value);
 

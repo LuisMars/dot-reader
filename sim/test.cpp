@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reader.h"
 #include "text_style.h"
+#include "elements.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -106,4 +107,22 @@ int main()
     p = read("<form><input type=password name=p></form><p>Password</p>");
     assert(!p->form.url[0]); discard(p);
     puts("URLs, entities, accents, link extraction, plaintext and size limits passed");
+    check_elements();
+    p=read("<table><tr><th>Old</th><th>B</th><th>C</th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>"
+           "<table><tr><td>X</td><td>Y</td><td>Z</td></tr></table>");
+    assert(strstr(p->text,"Old\0041") && strstr(p->text,"X") && !strstr(p->text,"Old\004X"));
+    discard(p);
+    std::string wide="<table><tr>";
+    for (int i=1;i<=20;i++) wide+="<th>H"+std::to_string(i)+"</th>";
+    wide+="</tr><tr>";
+    for (int i=1;i<=20;i++) wide+="<td>V"+std::to_string(i)+"</td>";
+    p=read(wide+"</tr></table>");
+    assert(strstr(p->text,"H20\004V20"));
+    discard(p);
+    p=read("<table><caption>Trains</caption><thead><tr><th>City</th><th>Time</th></tr></thead>"
+           "<tbody><tr><td rowspan='2'>León</td><td><a href='/times'><kbd>Check</kbd></a></td></tr>"
+           "<tr><td>Late</td></tr></tbody><tfoot><tr><td colspan='2'>End</td></tr></tfoot></table>");
+    assert(strstr(p->text,"Trains") && strstr(p->text,"León") && strstr(p->text,"Late") && strstr(p->text,"End"));
+    assert(!strcmp(target(p,"Check"),"https://example.org/times"));
+    discard(p);
 }

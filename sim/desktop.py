@@ -122,6 +122,46 @@ def feed(body):
     return image()
 
 
+def check_style_matrix():
+    # Keep the fixture long enough to cross a page even at 18 px.
+    from hashlib import sha256
+    body="""<article><h2>Reading styles</h2>
+        <blockquote><p><b>Every page</b> is a new beginning.</p></blockquote>
+        <p>Use <kbd>A</kbd> to follow a <a href="/ridge">link</a>.
+        Look for <mark>highlights</mark> and <del>edits</del>.</p><hr>
+        <table><caption>Morning departures</caption><tr><th>City</th><th>Time</th></tr>
+        <tr><td>León</td><td>09:20</td></tr><tr><td>Ávila</td>
+        <td><a href="/p">The later train has a different platform.</a></td></tr></table>
+        <p>H<sub>2</sub>O and x<sup>2</sup> <small>in small type</small></p>
+        <p>The next train leaves later this evening. Check the station map for a different
+        platform before you leave. Look for the information desk just beyond the ticket
+        office if you need directions. Please bring your ticket and arrive in time to
+        find the right platform.</p></article>"""
+    theme=c_int.in_dll(device,"theme")
+    size=c_int.in_dll(device,"text_size")
+    screens=set()
+    tap(150,355)
+    for t in range(10):
+        for j in range(12):
+            theme.value=t
+            size.value=j
+            tap(148,130)
+            frames=[feed(body)]
+            screens.add(sha256(frames[0]).digest())
+            for _ in range(12):
+                new=press("Right")
+                if not new or new==frames[-1]: break
+                frames.append(new)
+            assert 1<len(frames)<12,(t,j,len(frames))
+            for frame in reversed(frames[:-1]):
+                assert press("Left")==frame,(t,j)
+            press("BackSpace")
+    assert len(screens)==120
+    device.library_init()
+    press("BackSpace")
+    print("120 distinct layouts and page returns verified")
+
+
 def check_layout():
     tap(155,350)
     def sample(name,markup):
@@ -129,6 +169,36 @@ def check_layout():
         frame=feed("<article>"+markup+"</article>")
         save(name,frame)
         return frame
+    quotes=sample("quotes",
+             '<h2>Reading styles</h2><blockquote><p><strong>Every page</strong> is a new '
+             'beginning.</p></blockquote><p>Use <kbd>A</kbd> to follow a <a '
+             'href="/ridge">link</a>. Look for <mark>highlights</mark> and '
+             '<del>edits</del>.</p><hr><p>H<sub>2</sub>O and x<sup>2</sup> <small>in small '
+             'type</small></p>')
+    for rgb in ("33284c","c3acff","7ad8ff","ffcf84"):
+        assert bytes.fromhex(rgb) in quotes
+    press("BackSpace")
+    grid=sample("grid",
+             '<h2>Train times</h2><table><caption>Morning '
+             'departures</caption><thead><tr><th>City</th><th>Time</th></tr></thead><tbody><tr><td>León</td><td>08:20</td></tr><tr><td>Sevilla</td><td>09:10</td></tr><tr><td>Ávila</td><td><a '
+             'href="/new">Check times</a></td></tr></tbody></table>')
+    press("BackSpace")
+    wide=sample("wide",
+             '<h2>Train '
+             'times</h2><table><tr><th>City</th><th>Time</th><th>Platform</th></tr><tr><td>León</td><td>08:20</td><td>3</td></tr><tr><td>Córdoba</td><td>09:00</td><td>12</td></tr></table>')
+    press("BackSpace")
+    wrapped=sample("wrapped",
+             '<h2>Station '
+             'notes</h2><table><tr><th>Stop</th><th>Details</th></tr><tr><td>Córdoba</td><td>Leave '
+             'via the south entrance.</td></tr><tr><td>León</td><td><a href="/platform">Use the '
+             'lift for platforms 2 and 3.</a></td></tr></table>')
+    # The second line of a linked cell remains tappable after wrapping.
+    tap(140,337)
+    assert device.pending()==b"https://en.wikipedia.org/platform",device.pending()
+    feed("<article>Platform directions</article>")
+    assert press("BackSpace")==wrapped
+    press("BackSpace")
+    assert grid!=wide
     essay=sample("essay","<h1>A winter walk</h1><p>We set out before <em>sunrise</em>. "
                  "The frost was still on the pines.</p><blockquote>A robin sang in the quiet "
                  "between our steps.</blockquote><h2>The trail</h2><p>The stream was clear.</p>")
@@ -759,6 +829,7 @@ if "--test" in sys.argv or "--online" in sys.argv:
         press("BackSpace")
         check_batches()
         check_layout()
+        check_style_matrix()
         check_languages()
         check_list_gestures()
         check_reading_size()
