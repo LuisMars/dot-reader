@@ -26,6 +26,35 @@ int main()
         assert(p && !p->error[0] && p->text);
         return p;
     };
+    assert(same_origin(base,"https://EXAMPLE.org/p.jpg"));
+    assert(!same_origin(base,"https://example.org.evil/p.jpg"));
+    assert(!same_origin(base,"https://example.org:8080/p.jpg"));
+    Page *photos=read(R"(<article><picture><img src="full.jpg"
+        srcset="s.jpg 240w, big.jpg 900w, fit.jpg 400w" alt="Café &amp; té"></picture>
+        <img src="data:image/gif;base64,abc" data-src="/actual.png">
+        <img src="x.jpg" width="1"><img src="http://unsafe.org/1.jpg">
+        <img src="icon.SVG?x" alt="Diagram"><img src="//cdn.org/img.png">
+        <img src="fallback.jpg" srcset="data:image/png;base64,abc 500w">
+        <img src="/actual.png"></article>)");
+    assert(photos->image_count==4 && strstr(photos->text,"\177!A"));
+    assert(!strcmp(photos->images[0].url,"https://example.org/a/fit.jpg"));
+    assert(!strcmp(photos->images[0].title,"Café & té"));
+    assert(!strcmp(photos->images[1].url,"https://example.org/actual.png"));
+    assert(strstr(photos->text,"Diagram") && !strcmp(photos->images[2].url,"https://cdn.org/img.png"));
+    assert(!strcmp(photos->images[3].url,"https://example.org/a/fallback.jpg"));
+    discard(photos);
+    photos=read("<article><a href='/details'><img src='art.jpg' alt='Drawing'></a>"
+                "<figcaption>c.&#8201;1820</figcaption><a href='/more'>More</a></article>");
+    assert(!strncmp(photos->text,"\177!A",3) && strstr(photos->text,"c. 1820"));
+    assert(photos->count==2 && !strcmp(photos->links[0].url,"https://example.org/details"));
+    const char *moreText=strstr(photos->text,"More");
+    assert(moreText && !strcmp(inline_url(photos,moreText-photos->text),"https://example.org/more"));
+    discard(photos);
+    std::string gallery="<article>";
+    for (int i=0;i<IMAGE_COUNT+1;++i) gallery+="<img alt='extra' src='/"+std::to_string(i)+".jpg'>";
+    photos=read(gallery+"</article>");
+    assert(photos->image_count==IMAGE_COUNT && strstr(photos->text,"extra"));
+    discard(photos);
     Page *p = read("<title>Espa&ntilde;a</title><body><p>¿Café o t&eacute;?</p></body>");
     assert(!strcmp(p->source.title,"España") && !strcmp(p->text,"¿Café o té?"));
     discard(p);

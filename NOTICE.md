@@ -4,8 +4,10 @@
 
 Dot Reader is an independent application. The following adaptations were made on 22–23 December 2026.
 
-- **App and simulator.** The build adapts the [Kode app template](https://github.com/kodediy/kode-app-template). The entry point and simulator adapt [Hue Dot](https://github.com/LuisMars/hue-dot). Dot Reader uses these for a text browser with its own HTTPS client, controls and page layout.
-- **Article extraction.** Chris Diana [added the extractor](https://github.com/chrisdiana/crosspoint-reader-rss/commit/41cd5f1aee52377d634ac25b83e7b1d7165fa8d4) in [crosspoint-reader-rss](https://github.com/chrisdiana/crosspoint-reader-rss), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapted [the source at db90ff8](https://github.com/chrisdiana/crosspoint-reader-rss/tree/db90ff88952abcbb48f0819b8c496d5a857df2fb/lib/HtmlArticleExtractor). Changes include larger text limits, entity decoding, short-page handling, style markers and inline link destinations. The [implementation](main/HtmlArticleExtractor.cpp), [header](main/HtmlArticleExtractor.h) and [style definitions](main/text_style.h) use the MIT licence. The [upstream MIT notice](main/LICENSE.crosspoint) credits Dave Allie, copyright 2025.
+- **App and simulator.** The build adapts the [Kode app template](https://github.com/kodediy/kode-app-template). The entry point and simulator adapt [Hue Dot](https://github.com/LuisMars/hue-dot). Dot Reader uses these for a reading browser with its own HTTPS client, controls and page layout.
+- **Article extraction.** Chris Diana [added the extractor](https://github.com/chrisdiana/crosspoint-reader-rss/commit/41cd5f1aee52377d634ac25b83e7b1d7165fa8d4) in [crosspoint-reader-rss](https://github.com/chrisdiana/crosspoint-reader-rss), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Reader adapted [the source at db90ff8](https://github.com/chrisdiana/crosspoint-reader-rss/tree/db90ff88952abcbb48f0819b8c496d5a857df2fb/lib/HtmlArticleExtractor). Changes include larger text limits, entity decoding, short-page handling, style markers, image placement and inline link destinations. The [implementation](main/HtmlArticleExtractor.cpp), [header](main/HtmlArticleExtractor.h) and [style definitions](main/text_style.h) use the MIT licence. The [upstream MIT notice](main/LICENSE.crosspoint) credits Dave Allie, copyright 2025.
+
+The JPEG and PNG decoder uses [Wuffs v0.4.0-alpha.13](https://github.com/google/wuffs/tree/f2828ab7f9c1df8ae4a0494ca623e69e0d99ef1e) by The Wuffs Authors under the [MIT licence](main/LICENSE.wuffs). The [build script](tools/wuffs.cmake) fetches the unmodified single-file release for the simulator and ESP32-P4. Include it with the corresponding source when distributing binaries.
 
 The [article fonts](main/reader_fonts.c) contain rasterized subsets of Lato Regular, Bold, Italic and Bold Italic by Łukasz Dziedzic under the [SIL Open Font License 1.1](main/LICENSE.lato). The [generator](tools/reader_fonts.py) uses Pillow and Debian's fonts-lato package. Run `python3 tools/reader_fonts.py` from the project directory to regenerate the font data.
 
@@ -15,7 +17,7 @@ The application as a whole is distributed under [GNU GPL version 3 or later](LIC
 
 ### Sharing source
 
-Keep the GPL, copyright notices, warranty disclaimers, [MIT notice](main/LICENSE.crosspoint) and [font licence](main/LICENSE.lato) with the code. Identify changes and their dates when publishing a modified version. See [GPL sections 4 and 5](https://spdx.org/licenses/GPL-3.0-or-later.html). The source repository excludes downloaded SDK components.
+Keep the GPL, copyright notices, warranty disclaimers, [extractor notice](main/LICENSE.crosspoint), [Wuffs notice](main/LICENSE.wuffs) and [font licence](main/LICENSE.lato) with the code. Identify changes and their dates when publishing a modified version. See [GPL sections 4 and 5](https://spdx.org/licenses/GPL-3.0-or-later.html). The source repository excludes downloaded SDK components.
 
 ### Sharing a firmware download
 

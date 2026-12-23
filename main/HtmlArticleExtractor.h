@@ -14,7 +14,8 @@ std::string entities(const std::string& value);
 
 // Return a nonzero offset for an actionable anchor, zero to keep plain text.
 void appendLinkOffset(std::string& out, unsigned offset);
-using LinkResolver = std::function<unsigned(std::string_view)>;
+// Images return a one-based ID. Anchors return their URL pool offset.
+using LinkResolver = std::function<unsigned(std::string_view, bool image)>;
 std::string extractReadableText(const std::string& html, const LinkResolver& resolve = {});
 
 }

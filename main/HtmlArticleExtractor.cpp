@@ -425,6 +425,7 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
     out.reserve(std::min<size_t>(html.size(), 2048));
     bool lastSpace = false, inRow = false;
     bool listLead = false, inPre = false;
+    size_t linkStart = 0, linkContent = 0;
     int list[16] = {}, level = 0, quotes = 0, depth[10] = {};
     auto inlineStyle = [&](int bit, bool closing) {
       depth[bit] = std::max(0,depth[bit] + (closing ? -1 : 1));
@@ -479,8 +480,25 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
             name!="blockquote" && name!="br" && (out.empty() || out.back()=='\n'))
           out += char(QUOTE_BLOCK);
         if (tag=="img") {
-          auto alt = HtmlArticleExtractor::attribute(html.substr(i+4,tagEnd-i-4),"alt");
-          if (!alt.empty()) {
+          auto attrs = html.substr(i+4,tagEnd-i-4);
+          unsigned id = rich && resolve && !inRow ? resolve(attrs,true) : 0;
+          auto alt = HtmlArticleExtractor::attribute(attrs,"alt");
+          if (id) {
+            // A linked photo opens in the viewer. Keep its destination in
+            // Links, but avoid empty lines for the two anchor style changes.
+            if (depth[2] && out.find_first_not_of(" \n",linkContent)==std::string::npos) {
+              size_t end=html.find_first_not_of(" \r\n\t",tagEnd+1);
+              if (end!=std::string_view::npos && (html.substr(end,4)=="</a>" || html.substr(end,4)=="</A>")) {
+                out.resize(linkStart);
+                depth[2]=0;
+              }
+            }
+            appendBreak(out);
+            out += char(EXTRA_CHANGE);
+            out += '!';
+            out += char('A'+id-1);
+            appendBreak(out);
+          } else if (!alt.empty()) {
             appendSpace(out);
             if (rich) out+='[';
             for (unsigned char ch : alt) if (ch>=32 && ch!=127) out+=char(ch);
@@ -501,10 +519,12 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
         } else if (tag=="a" || tag=="/a") {
           if (depth[2]) inlineStyle(2,true);
           if (tag=="a" && resolve) {
-            unsigned offset = resolve(html.substr(i+2,tagEnd-i-2));
+            unsigned offset = resolve(html.substr(i+2,tagEnd-i-2),false);
             if (offset) {
+              linkStart=out.size();
               HtmlArticleExtractor::appendLinkOffset(out,offset);
               inlineStyle(2,false);
+              linkContent=out.size();
             }
           }
         } else if (name=="b" || name=="strong") {
@@ -878,7 +898,7 @@ std::string HtmlArticleExtractor::extractReadableText(const std::string& html, c
   if (content.empty()) content = htmlView;
 
   std::string text = htmlToText(content,true,resolve);
-  if (text.size() >= 120 || text.find_first_of("\x01\x02\x03\x05\x06\x07\x08\x0e\x0f") != std::string::npos) return text;
+  if (text.size() >= 120 || text.find("\177!") != std::string::npos || text.find_first_of("\x01\x02\x03\x05\x06\x07\x08\x0e\x0f") != std::string::npos) return text;
 
   std::string_view body = largestElementContent(htmlView, "body");
   if (body.empty()) body = htmlView;

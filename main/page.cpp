@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,13 @@ static string lowercase(string s)
 {
     for (char &c : s) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
     return s;
+}
+
+bool same_origin(const char *a, const char *b)
+{
+    if (strncmp(a,"https://",8) || strncmp(b,"https://",8)) return false;
+    size_t n=strcspn(a+8,"/?#");
+    return n==strcspn(b+8,"/?#") && !strncasecmp(a+8,b+8,n);
 }
 
 // A null base means address-bar input. Links must be HTTPS or relative.
@@ -120,7 +128,7 @@ static string display(View text, size_t limit, bool lines = false)
         if (glyph == "’" || glyph == "‘") glyph = "'";
         if (glyph == "“" || glyph == "”") glyph = "\"";
         if (glyph == "–" || glyph == "—") glyph = "-";
-        if (glyph == "\xc2\xa0") glyph = " ";
+        if (glyph == "\xc2\xa0" || glyph == "\u2009" || glyph == "\u202f") glyph = " ";
         if (glyph == "…") glyph = "...";
         if (result.size() + glyph.size() > limit) break;
         result += glyph;
@@ -471,7 +479,7 @@ static void clean_markup(string &src)
                 if (tag=="<sup" && View(lower).substr(first,i-first).find("reference")!=View::npos) {
                     size_t close = lower.find("</sup>",i);
                     if (close<stop) i=close+6;
-                } else if (tag=="<a") {
+                } else if (tag=="<a" || tag=="<img") {
                     article.append(src,first,i-first);
                 } else if (tag.size()<30) {
                     article += tag;
@@ -482,6 +490,62 @@ static void clean_markup(string &src)
             src.swap(article);
         }
     }
+}
+
+// Prefer the smallest width candidate that fills the display. Fall back to
+// the widest smaller one, then the ordinary source for density descriptors.
+static string image_source(View attrs)
+{
+    string candidates=attribute(attrs,"srcset");
+    View rest=candidates, best;
+    if (candidates.find("data:")!=string::npos) rest={};
+    unsigned width=0;
+    while (!rest.empty()) {
+        size_t end=rest.find(',');
+        View item=rest.substr(0,end);
+        rest.remove_prefix(end==View::npos ? rest.size() : end+1);
+        while (!item.empty() && isspace((unsigned char)item.front())) item.remove_prefix(1);
+        size_t sep=item.find_first_of(" \t\n");
+        if (sep==View::npos || !sep) continue;
+        string size(item.substr(sep));
+        char *tail=nullptr;
+        unsigned long w=strtoul(size.c_str(),&tail,10);
+        if (!w || w>16384 || *tail!='w') continue;
+        if (!width || (width<IMAGE_DISPLAY ? w>width : w>=IMAGE_DISPLAY && w<width)) {
+            width=w;
+            best=item.substr(0,sep);
+        }
+    }
+    if (!best.empty()) return string(best);
+    string lazy=attribute(attrs,"data-src");
+    return lazy.empty() ? attribute(attrs,"src") : lazy;
+}
+
+static unsigned add_image(Page *p, View attrs)
+{
+    for (auto key : {"width","height"}) {
+        string size=attribute(attrs,key);
+        char *end=nullptr;
+        unsigned long n=strtoul(size.c_str(),&end,10);
+        if (end!=size.c_str() && !*end && n<24) return 0;
+    }
+    string src=image_source(attrs);
+    char url[URL_SIZE];
+    if (src.empty() || src.find('\0')!=string::npos ||
+        !resolve_url(p->source.url,src.c_str(),url) || !strcmp(url,p->source.url)) return 0;
+    string path=lowercase(string(url).substr(0,strcspn(url,"?")));
+    for (auto ext : {".svg",".gif",".avif",".webp",".ico"})
+        if (path.size()>=strlen(ext) && !path.compare(path.size()-strlen(ext),strlen(ext),ext)) return 0;
+    if (!p->images) p->images=(Link *)calloc(IMAGE_COUNT,sizeof(Link));
+    if (!p->images) return 0;
+    string alt=display(attribute(attrs,"alt"),143);
+    for (int i=0;i<p->image_count;++i)
+        if (!strcmp(url,p->images[i].url) && alt==p->images[i].title) return i+1;
+    if (p->image_count>=IMAGE_COUNT) return 0;
+    Link &photo=p->images[p->image_count++];
+    strcpy(photo.url,url);
+    strcpy(photo.title,alt.c_str());
+    return p->image_count;
 }
 
 Page *parse_page(const char *url, const char *data, size_t len, bool plain)
@@ -527,7 +591,8 @@ Page *parse_response(const char *url, const char *data, size_t len, bool plain, 
         if (!p->results) {
             clean_markup(src);
             p->anchors = new InlineLinks;
-            text = html::extractReadableText(src,[&](View attributes) -> unsigned {
+            text = html::extractReadableText(src,[&](View attributes, bool image) -> unsigned {
+                if (image) return add_image(p,attributes);
                 string ref=attribute(attributes,"href");
                 char url[URL_SIZE];
                 if (ref.empty() || ref.find('\0')!=string::npos ||
@@ -558,7 +623,7 @@ Page *parse_response(const char *url, const char *data, size_t len, bool plain, 
 
 void discard(Page *p)
 {
-    if (p) { delete p->anchors; free(p->text); }
+    if (p) { delete p->anchors; free(p->images); free(p->text); }
     free(p);
 }
 

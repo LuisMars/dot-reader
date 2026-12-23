@@ -14,7 +14,7 @@ out = Path(__file__).resolve().parents[1] / "build-sim"
 device = CDLL(str(out / "device.so"))
 device.tick.restype = c_void_p
 device.pending.restype = c_char_p
-device.resolve_url.restype = c_bool
+device.resolve_url.restype = device.same_origin.restype = c_bool
 device.deliver.argtypes = [c_char_p, c_char_p, c_size_t, c_int]
 device.touch.restype = device.ui_key.restype = device.device_start.restype = device.deliver.restype = None
 device.site_at.argtypes=[c_int]
@@ -27,25 +27,34 @@ device.device_start()
 keys = {"Left": 2, "Right": 3, "Up": 0, "Down": 1, "Return": 4, "space": 4, "BackSpace": 5}
 
 
-def fetch(url):
+def fetch(url, picture=False):
     try:
         for _ in range(5):
             parts = urlsplit(url.decode("ascii"))
-            conn = HTTPSConnection(parts.hostname, parts.port, timeout=7)
+            conn = HTTPSConnection(parts.hostname, parts.port, timeout=4 if picture else 7)
             try:
                 path = parts.path + ("?" + parts.query if parts.query else "")
                 conn.request("GET", path, headers={"User-Agent": "DotReader/0.1 (Kode Dot)",
-                                                   "Save-Data": "on", "Accept": "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml"})
+                                                   "Save-Data": "on", "Accept": "image/jpeg, image/png" if picture else "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml"})
                 response = conn.getresponse()
                 if response.status in (301, 302, 303, 307, 308):
                     buf = create_string_buffer(512)
                     if not device.resolve_url(url, response.getheader("Location", "").encode(), buf):
                         raise ValueError("Invalid HTTPS redirect.")
+                    if picture and not device.same_origin(url,buf.value):
+                        raise ValueError("Image redirect changed origin.")
                     url = buf.value
                     continue
                 if response.status != 200:
                     raise ValueError(f"HTTP {response.status}")
                 mime = response.headers.get_content_type()
+                if picture:
+                    if mime not in ("image/jpeg","image/png") or response.getheader("Content-Encoding","identity")!="identity":
+                        raise ValueError("Unsupported image")
+                    if response.length and response.length>device.batch_limit():
+                        raise ValueError("Image too large")
+                    data=response.read(device.batch_limit()+1)
+                    return url,data,len(data),False
                 if (mime not in ("text/html", "text/plain", "application/xhtml+xml", "text/xml", "application/rss+xml", "application/xml") or
                         response.getheader("Content-Encoding", "identity").lower() != "identity"):
                     raise ValueError("Open an uncompressed text or HTML page.")
@@ -120,6 +129,129 @@ def feed(body):
     assert device.pending()
     device.deliver(device.pending(), data, len(data), 0)
     return image()
+
+
+def check_images():
+    # Deterministic RGBA strips with an opaque blue, half-alpha red and a clear band.
+    import struct
+    import zlib
+    def chunk(tag, data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+    def png(width, height):
+        header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+        row = b"\0" + b"\x28\x90\xef\xff"*200 + b"\xfa\x00\x00\x80"*200 + bytes(800)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",header) +
+                chunk(b"IDAT",zlib.compress(row*height)) + chunk(b"IEND",b""))
+    def deliver(data):
+        assert device.pending_image() and device.batch_limit()==524288
+        device.deliver(device.pending(),data,len(data),0)
+        return image()
+    def sample(src):
+        tap(160,129)
+        return feed(f'<article><h1>Colours</h1><img src="{src}" alt="Three bands"><p>After the picture.</p></article>')
+    directory=tap(150,355)
+    data=png(600,340)
+    loading=sample("/bands.png")
+    assert device.pending()==b"https://en.wikipedia.org/bands.png",device.pending()
+    inline=deliver(data)
+    save("bands",inline)
+    assert inline!=loading and inline.count(bytes.fromhex("2890ef"))>5000
+    full=tap(152,226)
+    save("bands-full",full)
+    assert full.count(bytes.fromhex("2890ef"))>inline.count(bytes.fromhex("2890ef"))
+    rgb=full.split(b"\n",3)[3]
+    for x,expected in [(70,bytes.fromhex("2890ef")),(200,b"\x7d\0\0"),(320,bytes(3))]:
+        pos=3*(250*410+x)
+        assert all(abs(a-b)<=1 for a,b in zip(rgb[pos:pos+3],expected))
+    zoom=press("Return")
+    assert zoom!=full and press("Left")!=zoom
+    assert swipe(120,240,150,0)!=zoom
+    assert press("Return")==full
+    assert press("BackSpace")==inline and not device.pending()
+    # The menu provides the same viewer and a compact alternative.
+    hold_a()
+    for _ in range(2): press("Down")
+    assert press("Return")==full
+    assert press("BackSpace")==inline
+    hold_a()
+    for _ in range(3): press("Down")
+    hidden=press("Return")
+    assert bytes.fromhex("2890ef") not in hidden
+    hold_a()
+    for _ in range(3): press("Down")
+    assert press("Return")==inline
+    assert press("BackSpace")==directory
+    remote=sample("https://cdn.example.org/test.jpg")
+    save("external",remote)
+    assert not device.pending()
+    tap(152,226)
+    assert device.pending()==b"https://cdn.example.org/test.jpg"
+    error=deliver(b"not an image")
+    save("broken",error)
+    press("BackSpace")
+    tap(152,226)
+    jpeg=(Path(__file__).parent/"fixtures"/"progressive.jpg").read_bytes()
+    restored=deliver(jpeg)
+    save("progressive",restored)
+    rgb=restored.split(b"\n",3)[3]
+    assert len({rgb[3*(y*410+200)] for y in range(150,360)})>100 and restored!=error
+    press("BackSpace")
+    assert press("BackSpace")==directory
+    for i,bad in enumerate([data[:80],png(600,1800),png(5000,10),data.ljust(524289,b"0")]):
+        sample(f"/bad{i}.png")
+        failed=deliver(bad)
+        assert not device.pending() and bytes.fromhex("2890ef") not in failed
+        assert press("BackSpace")==directory
+    # Back while loading, then start a page request before the photo returns.
+    sample("/late.png")
+    assert press("BackSpace")==directory
+    tap(153,277)
+    assert device.pending_image()
+    deliver(data)
+    assert not device.pending_image() and device.pending()==b"https://kode.diy/"
+    feed("<article>Next page</article>")
+    press("BackSpace")  # Directory now highlights Kode.
+    press("BackSpace")
+    print("PNG alpha, progressive JPEG, zoom, panning, cache, tap-to-load, retry, limits and delayed delivery passed")
+
+
+def check_live_photos():
+    for index,width in enumerate((800,480)):
+        for _ in range(10):
+            if device.pending_image(): break
+            press("Right")
+        assert device.pending_image() and f"{width}w.jpg".encode() in device.pending(),device.pending()
+        result=fetch(device.pending(),True)
+        assert result[0],result[1][:120]
+        print(result[0].decode(),result[2],"bytes")
+        device.deliver(*result)
+        inline=image()
+        save(f"photo{index}",inline)
+        full=tap(170,215)
+        save(f"expanded{index}",full)
+        # Photos have thousands of distinct colours, far more than a status label.
+        rgb=full.split(b"\n",3)[3]
+        assert len(set(zip(rgb[0::3],rgb[1::3],rgb[2::3])))>4000
+        save(f"zoom{index}",press("Return"))
+        assert press("BackSpace")==inline and not device.pending()
+
+
+def check_live_png():
+    # A controlled page with an external PNG and a same-origin redirect.
+    tap(150,355)
+    tap(160,129)
+    feed('<article><h1>W3C</h1><img src="https://www.w3.org/Icons/w3c_home.png" alt="W3C logo"></article>')
+    assert not device.pending()
+    tap(165,222)
+    assert device.pending_image()
+    result=fetch(device.pending(),True)
+    assert result[0] and result[1][:4]==b"\x89PNG",result[1][:120]
+    print(result[0].decode(),result[2],"bytes")
+    device.deliver(*result)
+    frame=image()
+    save("live-png",frame)
+    assert frame.count(bytes.fromhex("ffffff"))>4000
+    for _ in range(3): press("BackSpace")
 
 
 def check_style_matrix():
@@ -784,7 +916,8 @@ if "--test" in sys.argv or "--online" in sys.argv:
     save("site", image())
     assert press("BackSpace") == links
     for name,url in [("html5",b"https://cbracco.github.io/html5-test-page/"),
-                     ("classless",b"https://classless.de/")]:
+                     ("classless",b"https://classless.de/"),
+                     ("responsive",b"https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html")]:
         selected=press("Down")
         press("Return")
         assert device.pending()==url
@@ -793,6 +926,11 @@ if "--test" in sys.argv or "--online" in sys.argv:
             assert result[0],result[1]
             device.deliver(*result)
             save(name,image())
+            if name=="responsive":
+                check_live_photos()
+            elif device.pending_image():
+                device.deliver(*fetch(device.pending(),True))
+                image()
         else:
             feed("<article><h1>Example</h1></article>")
         assert press("BackSpace")==selected
@@ -818,6 +956,8 @@ if "--test" in sys.argv or "--online" in sys.argv:
         press("BackSpace")
         assert press("Left") == stories
         save("news", press("BackSpace"))
+        press("BackSpace")
+        check_live_png()
     else:
         device.deliver(None, b"Offline", 0, 0)
         save("error", image())
@@ -828,6 +968,7 @@ if "--test" in sys.argv or "--online" in sys.argv:
         press("BackSpace")
         press("BackSpace")
         check_batches()
+        check_images()
         check_layout()
         check_style_matrix()
         check_languages()
@@ -889,7 +1030,7 @@ def update():
         device.deliver(*active.result())
         active = None
     if active is None and device.pending():
-        active = pool.submit(fetch, device.pending())
+        active = pool.submit(fetch, device.pending(), bool(device.pending_image()))
     now = time.monotonic()
     data = image(max(1, int(1000 * (now-last))))
     last = now

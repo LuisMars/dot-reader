@@ -15,6 +15,12 @@ typedef struct {
     QTimeEvt poll;
 } Browser;
 
+typedef struct {
+    Page *page;
+    Picture *picture;
+    bool image;
+} Reply;
+
 static Browser browser;
 static QEvtPtr events[2 * KQP_AO_QUEUE_LEN];
 static StackType_t stack[KQP_AO_STACK_BYTES / sizeof(StackType_t)];
@@ -36,9 +42,10 @@ static QState running(Browser *me, const QEvt *e)
         QTimeEvt_armX(&me->poll, KQP_TICKS_PER_MS(40), 0);
         break;
     case POLL: {
-        Page *a;
+        Reply a;
         if (xQueueReceive(answers, &a, 0) == pdTRUE) {
-            ui_answer(a);
+            if (a.image) ui_picture(a.picture);
+            else ui_answer(a.page);
         }
         ui_tick();
         QTimeEvt_armX(&me->poll, KQP_TICKS_PER_MS(40), 0);
@@ -89,7 +96,7 @@ void app_main(void)
 {
     kode_init();
     jobs = xQueueCreate(1, sizeof(Job));
-    answers = xQueueCreate(1, sizeof(Page *));
+    answers = xQueueCreate(1, sizeof(Reply));
     configASSERT(jobs && answers);
     QActive_ctor(&browser.super, Q_STATE_CAST(&initial));
     kscreen_ctor(&browser.screen, &browser.super, (enum_t)RENDER);
@@ -100,7 +107,9 @@ void app_main(void)
     for (;;) {
         Job job;
         if (xQueueReceive(jobs, &job, portMAX_DELAY) == pdTRUE) {
-            Page *a = fetch_page(&job);
+            Reply a = {.image=job.image};
+            a.page=fetch_page(&job,&a.picture);
+            if (job.image) { discard(a.page); a.page=NULL; }
             xQueueSend(answers, &a, portMAX_DELAY);
         }
     }

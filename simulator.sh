@@ -14,6 +14,7 @@ for tool in cmake ninja; do
         done
     fi
 done
+cmake -P tools/wuffs.cmake
 flags=(-DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_18=1 -DLV_FONT_MONTSERRAT_24=1
        -DLV_FONT_MONTSERRAT_32=1 -DLV_FONT_MONTSERRAT_48=1 -DLV_MEM_SIZE=524288)
 cmake -G Ninja -S "$lv" -B build-sim/lv -DLV_CONF_SKIP=ON -DCONFIG_LV_BUILD_DEMOS=OFF \
@@ -25,6 +26,7 @@ common=(-g -O1 -Wall -Wextra -Werror -I main)
 for source in main/ui.c main/reader_fonts.c main/library.c sim/device.c "$fonts"/kui_font_{title,digits_34,name,digits_28,caption,digits_22}.c; do
     cc -std=c11 -fPIC "${common[@]}" -I "$lv" "${flags[@]}" -c "$source" -o "build-sim/$(basename "$source").o"
 done
+cc -std=c11 -fPIC -Os -Wall -I main -I .deps -c main/picture.c -o build-sim/picture.c.o
 cxx=(-std=c++17 "${common[@]}" main/page.cpp main/HtmlArticleExtractor.cpp)
 g++ -shared -fPIC "${cxx[@]}" build-sim/*.c.o build-sim/lv/liblvgl.a -lm -o build-sim/device.so
 if [[ ${1:-} == --test ]]; then

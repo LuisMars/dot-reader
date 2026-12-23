@@ -1,10 +1,10 @@
 # Dot Reader
 
-A standalone text browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, extracts readable text and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
+A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, lays out text and pictures and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.12** supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.13** adds JPEG and PNG images to the simulator and firmware build. Hardware testing of images is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
@@ -16,7 +16,7 @@ The application uses [GPL-3.0-or-later](LICENSE) with the [Kode section 7 permis
 
 ## Try it
 
-After [building the app](#build-and-test), run `./simulator.sh` to open a desktop window. The simulator runs the same C UI and C++ parser. Python supplies the display, touch events and direct HTTPS requests for desktop testing. It needs Python 3 with Tk, GCC and G++, Ninja, CMake and the dependencies from an ESP-IDF build.
+After [building the app](#build-and-test), run `./simulator.sh` to open a desktop window. The simulator runs the same C UI, image decoder and C++ parser. Python supplies the display, touch events and direct HTTPS requests for desktop testing. It needs Python 3 with Tk, GCC and G++, Ninja, CMake and the dependencies from an ESP-IDF build.
 
 - **Open website** starts with an empty address bar. Type a domain or HTTPS URL. The browser adds `https://` to bare domains.
 - **Web search** offers DuckDuckGo Lite, Bing, Google and Wikipedia. The last choice is highlighted. Queries go to the selected provider when you press Go. DuckDuckGo Lite and Bing returned clickable results in the desktop test. Google sometimes needs JavaScript. Wikipedia can open the matching article directly.
@@ -32,8 +32,9 @@ After [building the app](#build-and-test), run `./simulator.sh` to open a deskto
 
 Open **Guide** and press **A**. Select a page with the D-pad and A, or tap its row. B returns to the list.
 
-- [HTML5 Test Page](https://cbracco.github.io/html5-test-page/) by Chris Bracco exercises headings, paragraphs, lists, quotations and tables. Its media and interactive controls go beyond the reader’s text mode.
+- [HTML5 Test Page](https://cbracco.github.io/html5-test-page/) by Chris Bracco exercises headings, paragraphs, lists, quotations and tables. Some of its media and interactive controls are unsupported.
 - [A Short Classless Article](https://classless.de/) shows the spacing and hierarchy in a longer article. Use Right and Left to turn pages, or swipe the text.
+- [MDN image demo](https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html) has two photos. Turn pages with Right until the first photo appears.
 - [Example Domain](https://example.com/) is a quick check for HTTPS and navigation.
 
 ![Simulator samples showing a quote, hanging list indents, a caption and inline code](evidence/reading.png)
@@ -73,6 +74,10 @@ Start gestures on the article text. The thin line at the bottom tracks progress 
 
 Paragraphs get more space than ordinary line breaks. Headings stay with the next line when space permits. Wrapped list text lines up with the first word. Quotations use a shaded margin, captions use smaller italics and inline code gets a background. Preformatted blocks preserve line breaks but collapse repeated spaces. The reader uses its own typography and ignores site CSS.
 
+**Tap an image** to enlarge it, or hold A and choose **View image**. Tap the picture again or press A to toggle 2× zoom. Drag or use the D-pad to pan while zoomed. Press B to return to the same passage. **Hide images** in the page menu replaces previews with compact labels until you choose **Show images** or restart. You can still open individual pictures.
+
+Only visible images from the page’s HTTPS origin load automatically. For other origins the reader shows a host name and waits for you to open the picture. Redirects that change the image origin are blocked. The two most recent images stay in memory and are never saved to disk by the reader.
+
 **Tap underlined text** to open its destination. You can tap any line of a wrapped link or a headline in a feed summary. Swiping across a link scrolls the page. Press B to return to the same position. For D-pad navigation, use the menu or A to open the link list.
 
 **More stories** advances through the downloaded feed, up to 60 entries. On long articles, swipe left at the end or choose **Load more** in the menu to request another 512 KiB. If the server supports byte ranges and provides a strong ETag, the Dot can resume the download. Otherwise it downloads a longer copy from the beginning.
@@ -97,7 +102,7 @@ Favourites include the full address, which can contain search terms. The device 
 
 ## Build and test
 
-Activate ESP-IDF 6.1.1 in a Linux shell. The first build fetches [Kode SDK v0.1.5](https://github.com/kodediy/kode-sdk/tree/v0.1.5) and the components in [dependencies.lock](dependencies.lock).
+Activate ESP-IDF 6.1.1 in a Linux shell. The first build fetches [Kode SDK v0.1.5](https://github.com/kodediy/kode-sdk/tree/v0.1.5) and the components in [dependencies.lock](dependencies.lock). The first build or simulator launch also downloads [Wuffs](NOTICE.md) into `.deps/`. [The CMake script](tools/wuffs.cmake) pins the revision and checks its SHA-256 digest.
 
 ```bash
 git clone https://github.com/LuisMars/dot-reader.git
@@ -109,7 +114,7 @@ cat build/flash_args
 ./simulator.sh --check-sites
 ```
 
-The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The online smoke test requests the three sample pages and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
+The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The offline image checks cover transparency, progressive JPEG, D-pad and touch zoom, panning, retry, oversized inputs and navigation during downloads. The online smoke test requests the four sample pages, both MDN photos, a W3C PNG and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
 
 ## Install on Kode Dot
 
@@ -131,4 +136,5 @@ idf.py -p /dev/ttyACM0 flash
 
 - UTF-8 HTML and plain text, with basic Latin-1 fallback. The fonts cover Latin-1. The reader lays out two-column tables and breaks wider rows into header and value pairs. Complex markup can confuse reader mode.
 - Up to four HTTPS redirects, 511 bytes per address, 2 MiB of source per page in four 512 KiB steps, 256 KiB of extracted text and 256 KiB of inline destination addresses per page. The separate Links menu lists up to 60 unique destinations. Only supported HTTPS destinations are interactive. Same-page fragments and JavaScript actions are skipped. The extractor holds the source in RAM and may shorten long articles. The browser requests uncompressed responses.
+- Up to 16 distinct article images per page. JPEG and PNG files must fit within 512 KiB, 1,048,576 pixels, 4096 pixels per side and 3 MiB of decoder workspace. The cache keeps up to 768 pixels on the longest side. The reader skips small icons with declared dimensions under 24 px and uses available alternative text for unsupported formats such as WebP, SVG, AVIF and GIF. Opening an image URL directly in the address bar is unsupported.
 - No JavaScript, media playback, cookies, sign-in or microSD storage. Forms that require hidden parameters, multiple fields, JavaScript or POST are unsupported. Avoid entering sensitive information. History lasts only while the app runs.

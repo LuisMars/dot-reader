@@ -4,6 +4,7 @@
 #include "library.h"
 #include "lvgl.h"
 #include "src/misc/lv_text_private.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,8 +57,8 @@ static int theme_cell(void)
 #define TABLE_HEAD (theme==THEME_BLACK ? 0x29445d : TINT)
 #define COLOR(n) lv_color_hex(n)
 
-enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS };
-enum { TO_HOME = 10, SHOW_MENU, DIRECTORY_ACTION, USE_FORM, SHOW_LINKS, LOAD_MORE, PICK_LANGUAGE, ITEM = 20 };
+enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS, PHOTO };
+enum { TO_HOME = 10, SHOW_MENU, DIRECTORY_ACTION, USE_FORM, SHOW_LINKS, LOAD_MORE, PICK_LANGUAGE, VIEW_PHOTO, TOGGLE_PHOTOS, ITEM = 20 };
 enum { WIDTH = 352, SITE_ROWS = 5, LINK_ROWS = 4, MENU_ROWS = 6, HISTORY = 4 };
 typedef struct { unsigned byte; int previous; uint16_t style; unsigned char block, indent; } Line;
 typedef struct {
@@ -79,6 +80,7 @@ static const char welcome[] =
     "<p>Tap <a href='https://example.com/'>Example Domain</a> to try a link.</p>"
     "<p>Try the <a href='https://cbracco.github.io/html5-test-page/'>HTML5 Test Page</a> "
     "or read <a href='https://classless.de/'>A Short Classless Article</a>.</p>"
+    "<p>Open the <a href='https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html'>image demo</a>. Tap a photo to enlarge it.</p>"
     "<h2>Reading styles</h2><blockquote>Every page is a new beginning.</blockquote>"
     "<p>Use <kbd>A</kbd> to follow a link. Look for <mark>highlights</mark> and <del>edits</del>.</p>"
     "<table><tr><th>Button</th><th>Action</th></tr>"
@@ -276,7 +278,7 @@ static void directory(void)
 }
 
 enum { SAVE_SITE=100, RELOAD, NEW_SITE, SEARCH_SITE, RESIZE };
-static struct { int action; const char *name; } commands[12];
+static struct { int action; const char *name; } commands[14];
 static int command_count, menu_first, setting, settings_return;
 static char link_count[32];
 
@@ -284,6 +286,132 @@ static void add_command(int action, const char *name)
 {
     commands[command_count].action=action;
     commands[command_count++].name=name;
+}
+
+static void domain(const char *url, char *out, size_t size)
+{
+    if (!strncmp(url,"https://",8)) url += 8;
+    size_t n = strcspn(url,"/?");
+    snprintf(out,size,"%.*s",(int)n,url);
+}
+
+// The network worker only receives a copied URL. Neither the worker nor the
+// cache owns a page, so Back, cancellation and history eviction remain safe.
+enum { PHOTO_HEIGHT=180, PHOTO_CACHE=2 };
+typedef struct {
+    char url[URL_SIZE];
+    Picture *picture;
+    lv_image_dsc_t source;
+    unsigned stamp;
+    bool visible;
+} CachedPhoto;
+static CachedPhoto cache[PHOTO_CACHE];
+static char fetching[URL_SIZE];
+static unsigned photo_clock;
+static bool waiting, cancelled, retryable;
+static bool images_on=true, zoomed;
+static int visible_photo=-1, photo_id, pan_x, pan_y;
+
+static CachedPhoto *lookup_photo(const char *url)
+{
+    for (int i=0;i<PHOTO_CACHE;++i) {
+        if (!strcmp(cache[i].url,url)) {
+            cache[i].stamp=++photo_clock;
+            return &cache[i];
+        }
+    }
+    return NULL;
+}
+
+static void request_photo(const char *url)
+{
+    if (waiting || fetching[0]) return;
+    Job job={.image=true};
+    strcpy(fetching,url);
+    strcpy(job.url,url);
+    submit(job);
+}
+
+static void show_pixels(lv_obj_t *parent, CachedPhoto *slot, int w, int h, bool zoom)
+{
+    slot->visible=true;
+    Picture *pic=slot->picture;
+    lv_obj_t *image=lv_image_create(parent);
+    lv_obj_set_clickable(image,false);
+    lv_image_set_src(image,&slot->source);
+    int sx=w*256/pic->width, sy=h*256/pic->height;
+    int scale=clamp(sx<sy ? sx : sy,1,512);
+    if (zoom) scale*=2;
+    int dx=w-pic->width*scale/256, dy=h-pic->height*scale/256;
+    int x=zoom && dx<0 ? clamp(dx/2+pan_x,dx,0) : dx/2;
+    int y=zoom && dy<0 ? clamp(dy/2+pan_y,dy,0) : dy/2;
+    if (zoom) { pan_x=x-dx/2; pan_y=y-dy/2; }
+    lv_image_set_pivot(image,0,0);
+    lv_image_set_scale(image,scale);
+    lv_obj_set_pos(image,x,y);
+}
+
+static int picture_at(const Page *p, unsigned pos)
+{
+    const char *s=p->text+pos;
+    if (s[0]!=EXTRA_CHANGE || s[1]!='!' || s[2]<'A' || s[2]-'A'>=p->image_count) return -1;
+    return s[2]-'A';
+}
+
+static int photo_height(void) { return images_on ? PHOTO_HEIGHT : 56; }
+
+static void draw_photo(const Page *page, int id, int y)
+{
+    const Link *link=&page->images[id];
+    if (visible_photo<0) visible_photo=id;
+    int h=photo_height();
+    lv_obj_t *frame=box(29,y,WIDTH,h,CARD,12,ITEM+id);
+    lv_obj_set_style_clip_corner(frame,true,0);
+    CachedPhoto *slot=lookup_photo(link->url);
+    if (images_on && slot && slot->picture) {
+        show_pixels(frame,slot,WIDTH,h,false);
+        return;
+    }
+    bool local=same_origin(page->source.url,link->url);
+    if (images_on && !slot && local) request_photo(link->url);
+    const char *alt=link->title[0] ? link->title : "Image";
+    if (!images_on) {
+        label(frame,8,15,44,LV_SYMBOL_IMAGE,ICON,INK,true);
+        label(frame,56,14,284,alt,BODY,TEXT,false);
+    } else {
+        char host[URL_SIZE];
+        domain(link->url,host,sizeof(host));
+        bool loading=!strcmp(fetching,link->url);
+        label(frame,0,18,WIDTH,LV_SYMBOL_IMAGE,ICON,INK,true);
+        label(frame,10,57,WIDTH-20,alt,BODY,TEXT,true);
+        label(frame,10,91,WIDTH-20,host,BODY,SUB,true);
+        label(frame,10,129,WIDTH-20,loading || (!slot && local) ? "Loading image" :
+              slot ? "Tap to retry" : "Tap to load",BODY,slot ? GOLD : INK,true);
+    }
+}
+
+static void photo_view(void)
+{
+    const Link *link=&current()->page->images[photo_id];
+    CachedPhoto *slot=lookup_photo(link->url);
+    if (!slot) request_photo(link->url);
+    button(38,33,62,BACK,LV_SYMBOL_LEFT,ICON,false);
+    char info[64]="Image";
+    if (slot && slot->picture) {
+        Picture *p=slot->picture;
+        snprintf(info,sizeof(info),"%u × %u",p->source_width,p->source_height);
+        button(310,33,62,OPEN,zoomed ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS,ICON,false);
+        lv_obj_t *frame=box(12,104,386,303,BG,0,OPEN);
+        show_pixels(frame,slot,386,303,zoomed);
+    } else if (slot && strcmp(fetching,link->url)) {
+        label(NULL,25,196,360,"Image unavailable",NAME,TEXT,true);
+        button(90,271,230,OPEN,"Try again",BODY,true);
+    } else label(NULL,25,209,360,"Loading image",NAME,INK,true);
+    label(NULL,105,49,200,info,BODY,INK,true);
+    char host[URL_SIZE];
+    domain(link->url,host,sizeof(host));
+    lv_obj_t *caption=label(NULL,57,414,296,link->title[0] ? link->title : host,BODY,SUB,true);
+    lv_obj_set_height(caption,(BODY)->line_height*2+2);
 }
 
 static void open_menu(void)
@@ -306,6 +434,8 @@ static void open_menu(void)
         if (mode==LINKS ? v->first_link>0 : v->pos>0) add_command(PREV,"Previous page");
         if (mode==LINKS ? v->first_link+LINK_ROWS<p->count : more)
             add_command(NEXT,mode==LINKS && p->feed ? "More stories" : "Next page");
+        if (mode==READING && visible_photo>=0) add_command(VIEW_PHOTO,"View image");
+        if (mode==READING && p->image_count) add_command(TOGGLE_PHOTOS,images_on ? "Hide images" : "Show images");
         if (web) {
             add_command(RELOAD,"Reload page");
             add_command(NEW_SITE,"Open website");
@@ -362,13 +492,6 @@ static void settings(void)
         }
     }
     button(43,392,324,ITEM+TEXT_SIZES,"Themes",NAME,setting==TEXT_SIZES);
-}
-
-static void domain(const char *url, char *out, size_t size)
-{
-    if (!strncmp(url,"https://",8)) url += 8;
-    size_t n = strcspn(url,"/?");
-    snprintf(out,size,"%.*s",(int)n,url);
 }
 
 static bool draw_table_line(const char *s, int y, bool heading, bool draw)
@@ -450,6 +573,15 @@ static int rich_line(const Page *page, Line *line, Line *next, int y, bool draw)
 {
     const char *text=page->text;
     const char *s=text+line->byte;
+    int id=picture_at(page,line->byte);
+    if (id>=0) {
+        if (draw) draw_photo(page,id,y);
+        next->byte=line->byte+3;
+        while (text[next->byte]=='\n') ++next->byte;
+        next->style=line->style;
+        next->block=next->indent=0;
+        return photo_height()+12;
+    }
     int block=line->block, style=line->style;
     bool first=block_marker(*s);
     if (first) block=*s++;
@@ -641,6 +773,7 @@ static bool heading_fits(const Page *p, Line start, int y)
         if (next.byte<=start.byte || y>=452) return false;
         start=next;
     } while (heading(start.block));
+    if (picture_at(p,start.byte)>=0) return y+photo_height()<=452;
     int code=p->text[start.byte];
     int block=block_marker(code) ? code : 0;
     return y+reading_font(block,0)->line_height<=452;
@@ -657,6 +790,7 @@ static void article(Visit *v)
         more=false;
         return;
     }
+    visible_photo=-1;
     int y=106;
     bool form_visible=!v->pos && p->form.url[0];
     v->next=v->pos;
@@ -676,7 +810,7 @@ static void article(Visit *v)
     while (p->text[line->byte]) {
         int c=p->text[line->byte];
         int block=block_marker(c) ? c : line->block;
-        int height=reading_font(block,0)->line_height;
+        int height=picture_at(p,line->byte)>=0 ? photo_height() : reading_font(block,0)->line_height;
         if (y+height+(block==TABLE_ROW || block==TABLE_HEADER ? 4 : 0)>452) break;
         if (heading(c) && line!=first && !heading_fits(p,*line,y)) break;
         if (block==TABLE_HEADER && v->next>v->pos && y+2*(height+7)>458) break;
@@ -1001,14 +1135,14 @@ static void pop(void)
     --depth;
 }
 
-static bool waiting, cancelled, retryable;
+
 static int root_return, provider_return, root_index, root_first;
 
 static void start_request(void)
 {
     mode = LOADING;
     dirty = true;
-    if (!waiting) {
+    if (!waiting && !fetching[0]) {
         waiting = true;
         submit(request);
     }
@@ -1020,6 +1154,34 @@ static void problem(const char *s)
     retryable = mode == LOADING;
     mode = PROBLEM;
     dirty = true;
+}
+
+void ui_picture(Picture *picture)
+{
+    CachedPhoto *slot=lookup_photo(fetching);
+    if (!slot) {
+        for (int i=0;i<PHOTO_CACHE;++i)
+            if (!cache[i].visible && (!slot || cache[i].stamp<slot->stamp)) slot=&cache[i];
+    }
+    if (!slot || slot->visible) free(picture);
+    else {
+        if (slot->picture) {
+            lv_image_cache_drop(&slot->source);
+            free(slot->picture);
+        }
+        *slot=(CachedPhoto){.stamp=++photo_clock,.picture=picture};
+        strcpy(slot->url,fetching);
+        if (picture) {
+            slot->source=(lv_image_dsc_t){
+                .header={.magic=LV_IMAGE_HEADER_MAGIC, .cf=LV_COLOR_FORMAT_ARGB8888,
+                         .w=picture->width, .h=picture->height, .stride=picture->width*4},
+                .data_size=picture->width*picture->height*4, .data=picture->pixels
+            };
+        }
+    }
+    fetching[0]=0;
+    if (mode==LOADING) start_request();
+    else if (mode==READING || mode==PHOTO) dirty=true;
 }
 
 void ui_answer(Page *page)
@@ -1150,12 +1312,40 @@ static void input(int action)
 {
     if (dirty) return;
     if (mode == LOADING) {
-        if (action == BACK) { cancelled = true; mode = origin; dirty = true; }
+        if (action == BACK) { cancelled = waiting; mode = origin; dirty = true; }
         return;
     }
     if (mode == ADDRESS) { pad_input(action); return; }
     Visit *v = current();
     dirty = true;
+    if (mode==PHOTO) {
+        if (action==BACK) mode=READING;
+        else if (action==OPEN) {
+            const char *url=v->page->images[photo_id].url;
+            CachedPhoto *slot=lookup_photo(url);
+            if (slot && slot->picture) { zoomed=!zoomed; pan_x=pan_y=0; }
+            else request_photo(url);
+        } else if (zoomed) {
+            if (action==PREV) pan_x+=70;
+            if (action==NEXT) pan_x-=70;
+            if (action==UP) pan_y+=70;
+            if (action==DOWN) pan_y-=70;
+        }
+        return;
+    }
+    if (mode==READING && (action>=ITEM || action==VIEW_PHOTO)) {
+        photo_id=action==VIEW_PHOTO ? visible_photo : action-ITEM;
+        if (photo_id>=0 && photo_id<v->page->image_count) {
+            zoomed=false;
+            pan_x=pan_y=0;
+            const char *url=v->page->images[photo_id].url;
+            CachedPhoto *slot=lookup_photo(url);
+            if (slot && !slot->picture) request_photo(url);
+            mode=PHOTO;
+        }
+        return;
+    }
+    if (mode==READING && action==TOGGLE_PHOTOS) { images_on=!images_on; return; }
     if (action == SHOW_MENU) { open_menu(); return; }
     if (mode == SETTINGS) {
         if (action == BACK) mode=settings_return;
@@ -1391,7 +1581,8 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
         drag.axis=drag.distance=0;
         drag.pitch=list_pitch(y);
         bool article=mode==READING && y>=103 && y<454;
-        drag.active=!blocked && !dirty && x>=16 && x<394 && (article || drag.pitch);
+        bool photo=mode==PHOTO && zoomed && y>=104 && y<407;
+        drag.active=!blocked && !dirty && x>=16 && x<394 && (article || photo || drag.pitch);
         if (drag.active && drag.pitch) {
             switch (mode) {
             case HOME: drag.start=choice; break;
@@ -1411,6 +1602,16 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
         if (!drag.axis && (abs(dx)>=20 || abs(dy)>=20)) {
             drag.axis = abs(dx)>abs(dy) ? 1 : 2;
             suppress_click=true;
+        }
+        if (mode==PHOTO) {
+            if (drag.axis) {
+                pan_x+=dx;
+                pan_y-=dy;
+                drag.x=x;
+                drag.y=y;
+                dirty=true;
+            }
+            return;
         }
         if (drag.axis==1) drag.distance=dx;
         if (drag.axis==2 && drag.pitch) {
@@ -1460,9 +1661,11 @@ void ui_tick(void)
     dirty = false;
     field = NULL;
     lv_obj_clean(lv_screen_active());
+    for (int i=0;i<PHOTO_CACHE;++i) cache[i].visible=false;
     lv_obj_set_style_bg_color(lv_screen_active(),COLOR(BG),0);
     switch (mode) {
     case HOME: home(); break;
+    case PHOTO: photo_view(); break;
     case THEMES: theme_picker(); break;
     case SETTINGS: settings(); break;
     case MENU: case LANGUAGES: page_menu(); break;

@@ -12,7 +12,7 @@
 typedef struct {
     char location[URL_SIZE], etag[128];
     unsigned range_start, range_end, total;
-    bool plain, unsupported, encoded, latin;
+    bool plain, picture, unsupported, encoded, latin;
 } Headers;
 
 static bool mime(const char *v, const char *type)
@@ -33,6 +33,7 @@ static esp_err_t header(esp_http_client_event_t *event)
     if (!strcasecmp(k, "Location") && strlen(v) < URL_SIZE) strcpy(h->location, v);
     if (!strcasecmp(k, "Content-Type")) {
         h->plain = mime(v, "text/plain");
+        h->picture = mime(v,"image/jpeg") || mime(v,"image/png");
         h->latin = strcasestr(v,"iso-8859-1") || strcasestr(v,"windows-1252");
         h->unsupported = !h->plain && !mime(v, "text/html") && !mime(v, "application/xhtml+xml") &&
             !mime(v, "text/xml") && !mime(v, "application/rss+xml") && !mime(v, "application/xml");
@@ -48,24 +49,24 @@ static char *partial;
 static size_t cached;
 static char resource[URL_SIZE], validator[128];
 
-Page *fetch_page(const Job *job)
+Page *fetch_page(const Job *job, Picture **picture)
 {
     const char *input = job->url;
     unsigned batch = job->batch ? job->batch : 1;
     if (batch > MAX_BATCHES) return failure("Invalid page size.");
-    size_t limit = batch * MAX_BODY;
-    bool resume = partial && cached+MAX_BODY == limit && !strcmp(resource,input);
-    if (!resume) { free(partial); partial=NULL; cached=0; }
+    size_t limit = job->image ? IMAGE_BYTES : batch * MAX_BODY;
+    bool resume = !job->image && partial && cached+MAX_BODY == limit && !strcmp(resource,input);
+    if (!resume && !job->image) { free(partial); partial=NULL; cached=0; }
     char url[URL_SIZE];
     if (!resolve_url(NULL, input, url)) return failure("Check the web address. Use HTTPS.");
     if (!kode_wifi_is_connected() && !kode_wifi_connect(NULL, NULL))
         return failure("Connect to Wi-Fi in KodeOS and try again.");
-    const int64_t deadline = esp_timer_get_time() + 25000000;
+    const int64_t deadline = esp_timer_get_time() + (job->image ? 10000000 : 25000000);
     for (int hop = 0; hop <= 4; ++hop) {
         Headers h = {0};
         esp_http_client_config_t config = {
             .url = url, .crt_bundle_attach = esp_crt_bundle_attach,
-            .timeout_ms = 7000, .disable_auto_redirect = true,
+            .timeout_ms = job->image ? 4000 : 7000, .disable_auto_redirect = true,
             .buffer_size = 4096, .buffer_size_tx = 1024,
             .user_agent = "DotReader/0.1 (Kode Dot)", .event_handler = header, .user_data = &h
         };
@@ -73,7 +74,7 @@ Page *fetch_page(const Job *job)
         if (!c) return failure("Could not start HTTPS.");
         esp_http_client_set_header(c, "Accept-Encoding", "identity");
         esp_http_client_set_header(c, "Save-Data", "on");
-        esp_http_client_set_header(c, "Accept", "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml");
+        esp_http_client_set_header(c, "Accept", job->image ? "image/jpeg, image/png" : "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml");
         if (resume) {
             char range[64];
             snprintf(range,sizeof(range),"bytes=%u-%u",(unsigned)cached,(unsigned)limit);
@@ -89,7 +90,7 @@ Page *fetch_page(const Job *job)
         else if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
             char next[URL_SIZE];
             esp_http_client_cleanup(c);
-            if (!resolve_url(url, h.location, next)) return failure("Redirect requires a valid HTTPS address.");
+            if (!resolve_url(url, h.location, next) || (job->image && !same_origin(url,next))) return failure("Redirect requires a valid HTTPS address.");
             resume = false;
             strcpy(url, next);
             continue;
@@ -99,14 +100,15 @@ Page *fetch_page(const Job *job)
         } else if (status != 200 && status != 206) {
             snprintf(reason, sizeof(reason), "Website returned HTTP %d.", status);
             error = reason;
-        } else if (h.encoded || h.unsupported) error = "Open an uncompressed text or HTML page.";
+        } else if (h.encoded || (job->image ? !h.picture || size>IMAGE_BYTES : h.unsupported))
+            error = job->image ? "Image unavailable." : "Open an uncompressed text or HTML page.";
 
         char *data = NULL;
         size_t used = status == 206 ? cached : 0;
         if (!error) {
-            data = realloc(partial,limit+1);
+            data = realloc(job->image ? NULL : partial,limit+1);
             if (!data) error = "Not enough memory.";
-            else { partial=NULL; cached=0; }
+            else if (!job->image) { partial=NULL; cached=0; }
         }
         while (!error && used <= limit) {
             if (esp_timer_get_time() >= deadline) { error = "Page timed out."; break; }
@@ -122,6 +124,11 @@ Page *fetch_page(const Job *job)
         esp_http_client_cleanup(c);
         if (!error && status == 206 && (used != h.range_end+1 || (used<=limit && used<h.total)))
             error = "Incomplete page segment.";
+        if (job->image) {
+            if (!error) *picture=decode_picture(data,used);
+            free(data);
+            return NULL;
+        }
         Page *result = error ? failure(error) : parse_batch(url,data,used,h.plain,h.latin,batch);
         if (!error && result && result->next_batch && h.etag[0]) {
             partial=data;
