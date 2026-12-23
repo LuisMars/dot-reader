@@ -18,7 +18,7 @@ Run `./simulator.sh --test` for the probes, [table checks](../sim/test.cpp) and 
 | `s del u ins sub sup small` | Strike, underline, lowered or raised characters and smaller type. Font size is bounded by the available 18–40 px range. |
 | `ul ol menu li dl dt dd` | Bullets, numbering, hanging indents and separated terms and descriptions. Nested lists do not gain additional levels of indentation. |
 | `a` | Supported HTTPS links are tappable and listed separately. Page fragments and JavaScript actions are skipped. |
-| `figure figcaption picture img` | Captions and inline JPEG or PNG from the fallback `img` element. Width-based `srcset` candidates target 384 px. The reader also supports `data-src` and `src`. Images in table rows use available alt text. |
+| `figure figcaption picture img` | Captions and inline JPEG or PNG from the fallback `img` element. Width-based `srcset` candidates target 384 px. The reader also supports `data-src` and `src`. Table rows keep the alt text and the gallery includes the pictures. Wikipedia’s first eligible image before the lead paragraph also appears above the article. |
 | `table caption col colgroup thead tbody tfoot tr th td` | See the table checks below. |
 | `form input search` | A simple same-origin GET search with one supported field can open a keyboard. |
 | `details summary dialog button fieldset legend label meter progress optgroup option output select selectedcontent textarea` | Static text, including summaries and expanded details when present. No native controls or interaction. |

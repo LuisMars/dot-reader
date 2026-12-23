@@ -481,9 +481,10 @@ std::string htmlToText(std::string_view html, bool rich, const LinkResolver& res
           out += char(QUOTE_BLOCK);
         if (tag=="img") {
           auto attrs = html.substr(i+4,tagEnd-i-4);
-          unsigned id = rich && resolve && !inRow ? resolve(attrs,true) : 0;
+          // Index table pictures for the gallery, but keep the row textual.
+          unsigned id = rich && resolve ? resolve(attrs,true) : 0;
           auto alt = HtmlArticleExtractor::attribute(attrs,"alt");
-          if (id) {
+          if (id && !inRow) {
             // A linked photo opens in the viewer. Keep its destination in
             // Links, but avoid empty lines for the two anchor style changes.
             if (depth[2] && out.find_first_not_of(" \n",linkContent)==std::string::npos) {

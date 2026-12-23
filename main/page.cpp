@@ -204,8 +204,7 @@ static void index_form(Page *p, View doc, View lower, View tag, size_t start)
     if (action.empty()) action = p->source.url;
     char resolved[URL_SIZE];
     if (!resolve_url(p->source.url,action.c_str(),resolved)) return;
-    auto origin = [](View u) { return u.substr(0,u.find('/',8)); };
-    if (origin(resolved) != origin(p->source.url)) return;
+    if (!same_origin(resolved,p->source.url)) return;
     string name, prompt;
     View scope = lower.substr(0,end);
     for (size_t i=start; (i=scope.find("<input",i))!=View::npos;) {
@@ -432,9 +431,11 @@ static string tables(View input)
     return out;
 }
 
+static unsigned add_image(Page *p, View attrs);
+
 // Exclude scripts from candidate scoring too. JavaScript strings often contain
 // literal HTML tags that would otherwise be selected as a readable block.
-static void clean_markup(string &src)
+static void clean_markup(Page *page, string &src)
 {
     string lower = lowercase(src);
     for (size_t i=0; (i=lower.find('<',i)) != string::npos;) {
@@ -456,10 +457,12 @@ static void clean_markup(string &src)
         size_t start = lower.find('>',wiki);
         size_t end = lower.find("</main>",wiki);
         if (start != string::npos && end > start) {
-            // The first paragraph can be an empty editor marker. Find the
-            // lead prose after Wikipedia's templates and infobox metadata.
-            size_t lead = std::min(lower.find("<p id=",start),lower.find("<p>",start));
-            if (lead < end && lead-start < 180000) start = lead-1;
+            // Wikipedia infoboxes can contain paragraphs and nested tables.
+            // Keep their photos in the gallery and show the first one above
+            // the lead prose. If there is no lead, retain the original layout.
+            unsigned table_depth=0;
+            bool before_lead=true;
+            View first_photo;
             string article = "<article>";
             size_t stop = std::min(end,src.size());
             for (size_t i=start+1;i<stop;) {
@@ -476,6 +479,21 @@ static void clean_markup(string &src)
                 }
                 if (i==stop) break;
                 ++i;
+                if (before_lead) {
+                    if (tag=="<table") ++table_depth;
+                    if (tag=="</table" && table_depth) --table_depth;
+                    if (tag=="<img") {
+                        View image=View(src).substr(first,i-first);
+                        unsigned id=add_image(page,image.substr(4,image.size()-5));
+                        if (id && first_photo.empty()) first_photo=image;
+                    }
+                    View markup=View(lower).substr(first,i-first);
+                    if (!table_depth && tag=="<p" && markup.find("mw-empty-elt")==View::npos) {
+                        article="<article>";
+                        article.append(first_photo);
+                        before_lead=false;
+                    } else if (first-start>=180000 || tag=="<h2") before_lead=false;
+                }
                 if (tag=="<sup" && View(lower).substr(first,i-first).find("reference")!=View::npos) {
                     size_t close = lower.find("</sup>",i);
                     if (close<stop) i=close+6;
@@ -536,12 +554,18 @@ static unsigned add_image(Page *p, View attrs)
     string path=lowercase(string(url).substr(0,strcspn(url,"?")));
     for (auto ext : {".svg",".gif",".avif",".webp",".ico"})
         if (path.size()>=strlen(ext) && !path.compare(path.size()-strlen(ext),strlen(ext),ext)) return 0;
-    if (!p->images) p->images=(Link *)calloc(IMAGE_COUNT,sizeof(Link));
-    if (!p->images) return 0;
     string alt=display(attribute(attrs,"alt"),143);
     for (int i=0;i<p->image_count;++i)
         if (!strcmp(url,p->images[i].url) && alt==p->images[i].title) return i+1;
+    // Image IDs occupy one printable byte after the two-byte marker.
+    static_assert('A'+IMAGE_COUNT-1 < 127);
     if (p->image_count>=IMAGE_COUNT) return 0;
+    if (p->image_count%8==0) {
+        int capacity=std::min(p->image_count+8,int(IMAGE_COUNT));
+        Link *larger=(Link *)realloc(p->images,capacity*sizeof(Link));
+        if (!larger) return 0;
+        p->images=larger;
+    }
     Link &photo=p->images[p->image_count++];
     strcpy(photo.url,url);
     strcpy(photo.title,alt.c_str());
@@ -589,7 +613,7 @@ Page *parse_response(const char *url, const char *data, size_t len, bool plain, 
     } else {
         index_links(p,src);
         if (!p->results) {
-            clean_markup(src);
+            clean_markup(p,src);
             p->anchors = new InlineLinks;
             text = html::extractReadableText(src,[&](View attributes, bool image) -> unsigned {
                 if (image) return add_image(p,attributes);
@@ -613,6 +637,9 @@ Page *parse_response(const char *url, const char *data, size_t len, bool plain, 
     else {
         string shown = display(text, MAX_TEXT, true);
         if (!plain) shown = tables(shown);
+        // A table containing only a photo may have no text after layout.
+        if (p->image_count && shown.find_first_not_of(" \n\002\003\004")==string::npos)
+            shown="\177!A";
         if (p->anchors) p->anchors->bind(shown);
         if (shown.size()>=MAX_TEXT) p->clipped = true;
         if (p->clipped) shown += "\n\n[Text limit reached]";

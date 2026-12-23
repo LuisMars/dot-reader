@@ -328,8 +328,7 @@ static void select_photo(int id, bool explicit_open)
     zoomed=false;
     pan_x=pan_y=0;
     if (explicit_open) photo_policy=LOAD_OR_RETRY;
-    else if (images_on && same_origin(current()->page->source.url,selected_photo()->url))
-        photo_policy=LOAD_ONCE;
+    else if (images_on) photo_policy=LOAD_ONCE;
     else photo_policy=ASK_FIRST;
     mode=PHOTO;
     dirty=true;
@@ -395,8 +394,7 @@ static void draw_photo(const Page *page, int id, int y)
         show_pixels(frame,slot,WIDTH,h,false);
         return;
     }
-    bool local=same_origin(page->source.url,link->url);
-    if (images_on && !slot && local) request_photo(link->url);
+    if (images_on && !slot) request_photo(link->url);
     const char *alt=link->title[0] ? link->title : "Image";
     if (!images_on) {
         label(frame,8,15,44,LV_SYMBOL_IMAGE,ICON,INK,true);
@@ -404,12 +402,10 @@ static void draw_photo(const Page *page, int id, int y)
     } else {
         char host[URL_SIZE];
         domain(link->url,host,sizeof(host));
-        bool loading=!strcmp(fetching,link->url);
         label(frame,0,18,WIDTH,LV_SYMBOL_IMAGE,ICON,INK,true);
         label(frame,10,57,WIDTH-20,alt,BODY,TEXT,true);
         label(frame,10,91,WIDTH-20,host,BODY,SUB,true);
-        label(frame,10,129,WIDTH-20,loading || (!slot && local) ? "Loading image" :
-              slot ? "Tap to retry" : "Tap to load",BODY,slot ? GOLD : INK,true);
+        label(frame,10,129,WIDTH-20,slot ? "Tap to retry" : "Loading image",BODY,slot ? GOLD : INK,true);
     }
 }
 
@@ -483,7 +479,8 @@ static void open_menu(void)
         if (mode==LINKS ? v->first_link>0 : v->pos>0) add_command(PREV,"Previous page");
         if (mode==LINKS ? v->first_link+LINK_ROWS<p->count : more)
             add_command(NEXT,mode==LINKS && p->feed ? "More stories" : "Next page");
-        if (mode==READING && visible_photo>=0) add_command(VIEW_PHOTO,"View image");
+        if (mode==READING && p->image_count)
+            add_command(VIEW_PHOTO,visible_photo>=0 ? "View image" : "View images");
         if (mode==READING && p->image_count) add_command(TOGGLE_PHOTOS,images_on ? "Hide images" : "Show images");
         if (web) {
             add_command(RELOAD,"Reload page");
@@ -1406,7 +1403,7 @@ static void input(int action)
         return;
     }
     if (mode==READING && (action>=ITEM || action==VIEW_PHOTO)) {
-        int id=action==VIEW_PHOTO ? visible_photo : action-ITEM;
+        int id=action==VIEW_PHOTO ? (visible_photo>=0 ? visible_photo : 0) : action-ITEM;
         if (id>=0 && id<v->page->image_count) select_photo(id,true);
         return;
     }

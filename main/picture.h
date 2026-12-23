@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { IMAGE_BYTES=512*1024, IMAGE_DISPLAY=384, IMAGE_EDGE=2*IMAGE_DISPLAY, IMAGE_COUNT=16 };
+enum { IMAGE_BYTES=512*1024, IMAGE_DISPLAY=384, IMAGE_EDGE=2*IMAGE_DISPLAY, IMAGE_COUNT=60 };
 typedef struct {
     uint16_t width, height;
     uint16_t source_width, source_height;

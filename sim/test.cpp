@@ -54,6 +54,31 @@ int main()
     for (int i=0;i<IMAGE_COUNT+1;++i) gallery+="<img alt='extra' src='/"+std::to_string(i)+".jpg'>";
     photos=read(gallery+"</article>");
     assert(photos->image_count==IMAGE_COUNT && strstr(photos->text,"extra"));
+    for (int i=0;i<IMAGE_COUNT;++i) {
+        std::string marker="\177!";
+        marker+=char('A'+i);
+        assert(strstr(photos->text,marker.c_str()));
+    }
+    discard(photos);
+    photos=read(R"(<main><div class="mw-content-ltr mw-parser-output">
+        <p class="mw-empty-elt"></p>
+        <table class="infobox"><tr><td><img width="12" src="/icon.png">
+        <a href="/file"><img src="//thumb.wikimedia.org/panda.jpg" alt="Panda"></a>
+        <table><tr><td><p>Metadata</p></td></tr></table>
+        <p>More metadata</p><img src="//maps.wikimedia.org/map.png"></td></tr></table>
+        <p id="lead">Red panda</p><figure><img src="/forest.jpg"></figure>
+        </div></main>)");
+    assert(photos->image_count==3 && !strcmp(photos->images[0].url,"https://thumb.wikimedia.org/panda.jpg"));
+    assert(!strcmp(photos->images[1].url,"https://maps.wikimedia.org/map.png"));
+    assert(!strncmp(photos->text,"\177!A",3) && strstr(photos->text,"Red panda") && strstr(photos->text,"\177!C"));
+    assert(!strstr(photos->text,"metadata") && !strstr(photos->text,"\177!B"));
+    discard(photos);
+    photos=read("<article><table><tr><td>Report</td><td><img src='//cdn.org/plot.png' alt='Plot'></td></tr></table></article>");
+    assert(photos->image_count==1 && strstr(photos->text,"Report\004[Plot]"));
+    assert(!strstr(photos->text,"\177!"));
+    discard(photos);
+    photos=read("<article><table><tr><td><img src='/photo.jpg'></td></tr></table></article>");
+    assert(photos->image_count==1 && !strcmp(photos->text,"\177!A"));
     discard(photos);
     Page *p = read("<title>Espa&ntilde;a</title><body><p>¿Café o t&eacute;?</p></body>");
     assert(!strcmp(p->source.title,"España") && !strcmp(p->text,"¿Café o té?"));

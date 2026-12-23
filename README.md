@@ -4,7 +4,7 @@ A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over 
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.14** adds a photo gallery and opens direct JPEG and PNG links. Hardware testing of images is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.15** loads images from any HTTPS host and keeps Wikipedia’s lead photo above the article. Hardware testing of images is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## Origins and licence
 
@@ -75,13 +75,15 @@ Start gestures on the article text. The thin line at the bottom tracks progress 
 
 Paragraphs get more space than ordinary line breaks. Headings stay with the next line when space permits. Wrapped list text lines up with the first word. Quotations use a shaded margin, captions use smaller italics and inline code gets a background. Preformatted blocks preserve line breaks but collapse repeated spaces. The reader uses its own typography and ignores site CSS.
 
-**Tap an image** to enlarge it, or hold A and choose **View image**. When the article has several photos, the number at the top shows your position. Swipe sideways, tap a bottom arrow or press Left or Right to browse the photos in the loaded article. Tap the picture or press A to toggle 2× zoom. While zoomed, drag or use the D-pad to pan. Press B to return to the same passage.
+**Tap an image** to enlarge it, or hold A and choose **View image**. When no picture is visible, **View images** opens the gallery from the first picture. It includes photos from tables and Wikipedia infoboxes.
+
+When the article has several photos, the number at the top shows your position. Swipe sideways, tap a bottom arrow or press Left or Right to browse the photos in the loaded article. Tap the picture or press A to toggle 2× zoom. While zoomed, drag or use the D-pad to pan. Press B to return to the same passage.
 
 **Direct JPEG and PNG links** open in the same viewer. You can also enter the address with **Open website**. The server must identify the response as `image/jpeg` or `image/png`. B returns to the previous screen. Viewing a picture leaves all four page history slots available.
 
 **Hide images** in the page menu replaces previews with compact labels until you choose **Show images** or restart. You can still open individual pictures. Moving through the gallery with previews hidden waits for **Load image** before downloading another picture.
 
-Only visible images from the page’s HTTPS origin load automatically. For other origins the reader shows a host name and waits for you to open the picture. Embedded images cannot redirect to another origin. Direct links follow the usual HTTPS page redirects. The two most recent images stay in memory and are never saved to disk by the reader.
+Visible previews and the current gallery picture load automatically, including pictures served by a different HTTPS host. This contacts those hosts directly. Image requests can follow up to four HTTPS redirects. The two most recent images stay in memory and are never saved to disk by the reader.
 
 **Tap underlined text** to open its destination. You can tap any line of a wrapped link or a headline in a feed summary. Swiping across a link scrolls the page. Press B to return to the same position. For D-pad navigation, use the menu or A to open the link list.
 
@@ -119,7 +121,7 @@ cat build/flash_args
 ./simulator.sh --check-sites
 ```
 
-The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The offline image checks cover transparency, progressive JPEG, D-pad and touch zoom, panning, retry, oversized inputs and navigation during downloads. Gallery tests check Back, swipes, delayed downloads, third-party prompts and hidden previews. The online smoke test requests the four sample pages, both MDN photos, a W3C PNG through both viewer paths and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
+The offline suite checks address entry, accents, URL resolution, short and long pages, size limits, inline link taps, repeated labels, wrapped links, history, list and article gestures, all 12 sizes, all 10 themes, saved settings, text reflow, nested emphasis, both keyboards, favourites, forms and loading more text. The long test preserved all 12,626 bytes. The offline image checks cover transparency, progressive JPEG, D-pad and touch zoom, panning, retry, oversized inputs and navigation during downloads. Gallery tests check Back, swipes, delayed downloads, cross-site images, table pictures and hidden previews. The online smoke test requests the four sample pages, both MDN photos, a W3C PNG through both viewer paths, Wikipedia lead photos in English and Spanish and the BBC Mundo feed and saves simulator frames under `build-sim/`. No test opens the USB port. The optional `--check-sites` test requests each site over HTTPS and checks that its first batch parses.
 
 ## Install on Kode Dot
 
@@ -141,5 +143,5 @@ idf.py -p /dev/ttyACM0 flash
 
 - UTF-8 HTML and plain text, with basic Latin-1 fallback. The fonts cover Latin-1. The reader lays out two-column tables and breaks wider rows into header and value pairs. Complex markup can confuse reader mode.
 - Up to four HTTPS redirects, 511 bytes per address, 2 MiB of source per page in four 512 KiB steps, 256 KiB of extracted text and 256 KiB of inline destination addresses per page. The separate Links menu lists up to 60 unique destinations. Only supported HTTPS destinations are interactive. Same-page fragments and JavaScript actions are skipped. The extractor holds the source in RAM and may shorten long articles. The browser requests uncompressed responses.
-- Up to 16 distinct article images per page. JPEG and PNG files must fit within 512 KiB, 1,048,576 pixels, 4096 pixels per side and 3 MiB of decoder workspace. The cache keeps up to 768 pixels on the longest side. The reader skips small icons with declared dimensions under 24 px and uses available alternative text for unsupported formats such as WebP, SVG, AVIF and GIF.
+- Up to 60 distinct article images per page. JPEG and PNG files must fit within 512 KiB, 1,048,576 pixels, 4096 pixels per side and 3 MiB of decoder workspace. The cache keeps up to 768 pixels on the longest side. The reader skips small icons with declared dimensions under 24 px and uses available alternative text for unsupported formats such as WebP, SVG, AVIF and GIF.
 - No JavaScript, media playback, cookies, sign-in or microSD storage. Forms that require hidden parameters, multiple fields, JavaScript or POST are unsupported. Avoid entering sensitive information. History lasts only while the app runs.

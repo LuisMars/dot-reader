@@ -91,7 +91,7 @@ Page *fetch_page(const Job *job, Picture **picture, char image_url[URL_SIZE])
         else if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
             char next[URL_SIZE];
             esp_http_client_cleanup(c);
-            if (!resolve_url(url, h.location, next) || (job->image && !same_origin(url,next))) return failure("Redirect requires a valid HTTPS address.");
+            if (!resolve_url(url, h.location, next)) return failure("Redirect requires a valid HTTPS address.");
             resume = false;
             strcpy(url, next);
             continue;

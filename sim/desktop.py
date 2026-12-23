@@ -14,7 +14,7 @@ out = Path(__file__).resolve().parents[1] / "build-sim"
 device = CDLL(str(out / "device.so"))
 device.tick.restype = c_void_p
 device.pending.restype = c_char_p
-device.resolve_url.restype = device.same_origin.restype = c_bool
+device.resolve_url.restype = c_bool
 device.deliver.argtypes = [c_char_p, c_char_p, c_size_t, c_int]
 device.touch.restype = device.ui_key.restype = device.device_start.restype = device.deliver.restype = None
 device.site_at.argtypes=[c_int]
@@ -42,8 +42,6 @@ def fetch(url, picture=False):
                     buf = create_string_buffer(512)
                     if not device.resolve_url(url, response.getheader("Location", "").encode(), buf):
                         raise ValueError("Invalid HTTPS redirect.")
-                    if picture and not device.same_origin(url,buf.value):
-                        raise ValueError("Image redirect changed origin.")
                     url = buf.value
                     continue
                 if response.status != 200:
@@ -190,9 +188,8 @@ def check_images():
     assert press("BackSpace")==directory
     remote=sample("https://cdn.example.org/test.jpg")
     save("external",remote)
-    assert not device.pending()
-    tap(152,226)
     assert device.pending()==b"https://cdn.example.org/test.jpg"
+    tap(152,226)
     error=deliver(b"not an image")
     save("broken",error)
     press("BackSpace")
@@ -219,7 +216,7 @@ def check_images():
     feed("<article>Next page</article>")
     press("BackSpace")  # Directory now highlights Kode.
     press("BackSpace")
-    print("PNG alpha, progressive JPEG, zoom, panning, cache, tap-to-load, retry, limits and delayed delivery passed")
+    print("PNG alpha, progressive JPEG, zoom, panning, cache, external images, retry, limits and delayed delivery passed")
     check_gallery(data,jpeg)
 
 
@@ -240,12 +237,10 @@ def check_gallery(png,jpeg):
     article=respond(png)
     first=tap(155,226)
     assert first!=article and press("Left")==first
-    gate=swipe(285,240,-170,0)
-    assert gate!=first and not device.pending()
-    save("gallery-consent",gate)
+    loading=swipe(285,240,-170,0)
+    assert loading!=first and device.pending()==b"https://photos.example.org/second"
     assert tap(73,440)==first
-    assert press("Right")==gate and not device.pending()
-    press("Return")
+    assert press("Right")==loading
     assert device.pending()==b"https://photos.example.org/second"
     # Move off the second photo while it downloads. Its late arrival must
     # not replace the third, or leave the third waiting indefinitely.
@@ -258,7 +253,7 @@ def check_gallery(png,jpeg):
     assert zoom!=third and swipe(285,240,-170,0)!=third and not device.pending()
     assert press("Return")==third
     second=swipe(115,230,150,0)
-    assert second!=third and second!=gate and not device.pending()
+    assert second!=third and second!=loading and not device.pending()
     save("gallery-second",second)
     press("BackSpace")
     assert device.pending().endswith(b"/first")  # two-entry cache
@@ -292,10 +287,21 @@ def check_gallery(png,jpeg):
     assert root.count(bytes.fromhex("2890ef"))>5000
     assert swipe(270,230,-130,0)==root
     assert press("BackSpace")==directory
-    # Hidden previews must stay opt-in even between same-origin images.
+    # A gallery can be opened from a table with no visible inline photo.
+    tap(160,129)
+    table=feed('<article><table><tr><td>Report</td><td><img src="//cdn.org/plot.png" alt="Plot"></td></tr></table></article>')
+    assert not device.pending()
+    hold_a()
+    for _ in range(2): press("Down")
+    press("Return")
+    assert device.pending()==b"https://cdn.org/plot.png"
+    respond(png)
+    assert press("BackSpace")==table
+    assert press("BackSpace")==directory
+    # Hidden previews must stay opt-in when changing image hosts.
     tap(160,129)
     feed("""<article><h1>Hidden</h1><img src="/hidden1" alt="One">
-            <img src="/hidden2" alt="Two"></article>""")
+            <img src="https://photos.example.org/hidden2" alt="Two"></article>""")
     respond(png)
     hold_a()
     for _ in range(4): press("Down")  # Includes Next page while previews are large.
@@ -321,7 +327,7 @@ def check_gallery(png,jpeg):
     assert device.pending()==b"https://a.com/" and not device.pending_image(),device.pending()
     assert respond(jpeg)!=home
     assert press("BackSpace")==home and not device.pending()
-    print("Gallery navigation, external consent, delayed loads, direct images, retry and Back passed")
+    print("Gallery navigation, automatic CDN loading, hidden previews, delayed loads, direct images, retry and Back passed")
 
 
 def check_live_photos():
@@ -350,17 +356,40 @@ def check_live_png():
     tap(150,355)
     tap(160,129)
     feed('<article><h1>W3C</h1><img src="https://www.w3.org/Icons/w3c_home.png" alt="W3C logo"></article>')
-    assert not device.pending()
-    tap(165,222)
-    assert device.pending_image()
+    assert device.pending_image() and device.pending()==b"https://www.w3.org/Icons/w3c_home.png"
     result=fetch(device.pending(),True)
     assert result[0] and result[1][:4]==b"\x89PNG",result[1][:120]
     print(result[0].decode(),result[2],"bytes")
     device.deliver(*result)
-    frame=image()
+    image()
+    frame=tap(165,222)
     save("live-png",frame)
     assert frame.count(bytes.fromhex("ffffff"))>4000
     for _ in range(3): press("BackSpace")
+
+
+def check_live_wikipedia():
+    tap(150,355)
+    for name,url in [("en",b"https://en.wikipedia.org/wiki/Red_panda"),
+                     ("es",b"https://es.wikipedia.org/wiki/Ailurus_fulgens")]:
+        tap(160,129)
+        page=fetch(url)
+        assert page[0],page[1][:120]
+        device.deliver(*page)
+        image()
+        assert device.pending_image() and b"wikimedia.org/" in device.pending(),device.pending()
+        photo=fetch(device.pending(),True)
+        assert photo[0] and photo[3]==IMAGE,photo[1][:120]
+        device.deliver(*photo)
+        inline=image()
+        save("wiki-"+name,inline)
+        rgb=inline.split(b"\n",3)[3]
+        assert len(set(zip(rgb[0::3],rgb[1::3],rgb[2::3])))>4000
+        save("wiki-"+name+"-viewer",tap(180,245))
+        assert press("BackSpace")==inline and not device.pending()
+        press("BackSpace")
+        print(url.decode(),"lead image loaded automatically,",photo[2],"bytes")
+    press("BackSpace")
 
 
 def check_style_matrix():
@@ -1072,6 +1101,7 @@ if "--test" in sys.argv or "--online" in sys.argv:
         save("news", press("BackSpace"))
         press("BackSpace")
         check_live_png()
+        check_live_wikipedia()
     else:
         device.deliver(None, b"Offline", 0, 0)
         save("error", image())
