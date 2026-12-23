@@ -19,6 +19,7 @@ typedef struct {
     Page *page;
     Picture *picture;
     bool image;
+    char image_url[URL_SIZE];
 } Reply;
 
 static Browser browser;
@@ -45,6 +46,7 @@ static QState running(Browser *me, const QEvt *e)
         Reply a;
         if (xQueueReceive(answers, &a, 0) == pdTRUE) {
             if (a.image) ui_picture(a.picture);
+            else if (a.picture) ui_open_picture(a.image_url,a.picture);
             else ui_answer(a.page);
         }
         ui_tick();
@@ -108,7 +110,7 @@ void app_main(void)
         Job job;
         if (xQueueReceive(jobs, &job, portMAX_DELAY) == pdTRUE) {
             Reply a = {.image=job.image};
-            a.page=fetch_page(&job,&a.picture);
+            a.page=fetch_page(&job,&a.picture,a.image_url);
             if (job.image) { discard(a.page); a.page=NULL; }
             xQueueSend(answers, &a, portMAX_DELAY);
         }

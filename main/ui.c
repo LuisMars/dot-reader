@@ -80,7 +80,9 @@ static const char welcome[] =
     "<p>Tap <a href='https://example.com/'>Example Domain</a> to try a link.</p>"
     "<p>Try the <a href='https://cbracco.github.io/html5-test-page/'>HTML5 Test Page</a> "
     "or read <a href='https://classless.de/'>A Short Classless Article</a>.</p>"
-    "<p>Open the <a href='https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html'>image demo</a>. Tap a photo to enlarge it.</p>"
+    "<p>Open the <a href='https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html'>image demo</a>. Tap a photo to enlarge it. "
+    "Swipe sideways for the next picture. Tap again to zoom, then drag to pan. Press B to return.</p>"
+    "<p>Try a direct image link with the <a href='https://www.w3.org/Icons/w3c_home.png'>W3C logo</a>.</p>"
     "<h2>Reading styles</h2><blockquote>Every page is a new beginning.</blockquote>"
     "<p>Use <kbd>A</kbd> to follow a link. Look for <mark>highlights</mark> and <del>edits</del>.</p>"
     "<table><tr><th>Button</th><th>Action</th></tr>"
@@ -311,6 +313,27 @@ static unsigned photo_clock;
 static bool waiting, cancelled, retryable;
 static bool images_on=true, zoomed;
 static int visible_photo=-1, photo_id, pan_x, pan_y;
+// A direct image opens over its source screen without consuming a history slot.
+static Link direct_photo;
+static enum { ASK_FIRST, LOAD_ONCE, LOAD_OR_RETRY } photo_policy;
+
+static const Link *selected_photo(void)
+{
+    return photo_id<0 ? &direct_photo : &current()->page->images[photo_id];
+}
+
+static void select_photo(int id, bool explicit_open)
+{
+    photo_id=id;
+    zoomed=false;
+    pan_x=pan_y=0;
+    if (explicit_open) photo_policy=LOAD_OR_RETRY;
+    else if (images_on && same_origin(current()->page->source.url,selected_photo()->url))
+        photo_policy=LOAD_ONCE;
+    else photo_policy=ASK_FIRST;
+    mode=PHOTO;
+    dirty=true;
+}
 
 static CachedPhoto *lookup_photo(const char *url)
 {
@@ -392,25 +415,51 @@ static void draw_photo(const Page *page, int id, int y)
 
 static void photo_view(void)
 {
-    const Link *link=&current()->page->images[photo_id];
+    const Link *link=selected_photo();
+    int total=photo_id<0 ? 1 : current()->page->image_count;
+    char host[URL_SIZE];
+    domain(link->url,host,sizeof(host));
     CachedPhoto *slot=lookup_photo(link->url);
-    if (!slot) request_photo(link->url);
+    // An earlier download can still occupy the worker. Keep the explicit
+    // retry pending until it starts, without looping if decoding then fails.
+    if (photo_policy!=ASK_FIRST && (!slot || (!slot->picture && photo_policy==LOAD_OR_RETRY))) {
+        request_photo(link->url);
+        if (!strcmp(fetching,link->url)) photo_policy=LOAD_ONCE;
+    }
     button(38,33,62,BACK,LV_SYMBOL_LEFT,ICON,false);
     char info[64]="Image";
+    const char *description=link->title[0] ? link->title : host;
     if (slot && slot->picture) {
         Picture *p=slot->picture;
         snprintf(info,sizeof(info),"%u × %u",p->source_width,p->source_height);
         button(310,33,62,OPEN,zoomed ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS,ICON,false);
         lv_obj_t *frame=box(12,104,386,303,BG,0,OPEN);
         show_pixels(frame,slot,386,303,zoomed);
-    } else if (slot && strcmp(fetching,link->url)) {
+    } else if (slot && photo_policy!=LOAD_OR_RETRY && strcmp(fetching,link->url)) {
         label(NULL,25,196,360,"Image unavailable",NAME,TEXT,true);
         button(90,271,230,OPEN,"Try again",BODY,true);
+    } else if (photo_policy==ASK_FIRST && strcmp(fetching,link->url)) {
+        label(NULL,25,196,360,host,BODY,TEXT,true);
+        description=link->title;
+        button(90,271,230,OPEN,"Load image",BODY,true);
     } else label(NULL,25,209,360,"Loading image",NAME,INK,true);
-    label(NULL,105,49,200,info,BODY,INK,true);
-    char host[URL_SIZE];
-    domain(link->url,host,sizeof(host));
-    lv_obj_t *caption=label(NULL,57,414,296,link->title[0] ? link->title : host,BODY,SUB,true);
+    bool gallery=total>1;
+    label(NULL,105,gallery ? 59 : 49,200,info,BODY,INK,true);
+    int left=57, right=57;
+    if (gallery) {
+        char count[32];
+        snprintf(count,sizeof(count),"%d / %d",photo_id+1,total);
+        label(NULL,105,31,200,count,BODY,TEXT,true);
+        if (!zoomed && photo_id>0) {
+            button(46,409,56,PREV,LV_SYMBOL_LEFT,ICON,false);
+            left=107;
+        }
+        if (!zoomed && photo_id+1<total) {
+            button(308,409,56,NEXT,LV_SYMBOL_RIGHT,ICON,false);
+            right=107;
+        }
+    }
+    lv_obj_t *caption=label(NULL,left,414,410-left-right,description,BODY,SUB,true);
     lv_obj_set_height(caption,(BODY)->line_height*2+2);
 }
 
@@ -1156,9 +1205,9 @@ static void problem(const char *s)
     dirty = true;
 }
 
-void ui_picture(Picture *picture)
+static void cache_picture(const char *url, Picture *picture)
 {
-    CachedPhoto *slot=lookup_photo(fetching);
+    CachedPhoto *slot=lookup_photo(url);
     if (!slot) {
         for (int i=0;i<PHOTO_CACHE;++i)
             if (!cache[i].visible && (!slot || cache[i].stamp<slot->stamp)) slot=&cache[i];
@@ -1170,7 +1219,7 @@ void ui_picture(Picture *picture)
             free(slot->picture);
         }
         *slot=(CachedPhoto){.stamp=++photo_clock,.picture=picture};
-        strcpy(slot->url,fetching);
+        strcpy(slot->url,url);
         if (picture) {
             slot->source=(lv_image_dsc_t){
                 .header={.magic=LV_IMAGE_HEADER_MAGIC, .cf=LV_COLOR_FORMAT_ARGB8888,
@@ -1179,20 +1228,40 @@ void ui_picture(Picture *picture)
             };
         }
     }
+}
+
+void ui_picture(Picture *picture)
+{
+    cache_picture(fetching,picture);
     fetching[0]=0;
     if (mode==LOADING) start_request();
     else if (mode==READING || mode==PHOTO) dirty=true;
 }
 
-void ui_answer(Page *page)
+static bool accept_reply(void)
 {
     waiting = false;
     if (cancelled) {
         cancelled = false;
-        discard(page);
         if (mode == LOADING) start_request();
-        return;
+        else if (mode==READING || mode==PHOTO) dirty=true;
+        return false;
     }
+    return true;
+}
+
+void ui_open_picture(const char *url, Picture *picture)
+{
+    if (!accept_reply()) { free(picture); return; }
+    if (!picture) { problem("Cannot display this image."); return; }
+    strcpy(direct_photo.url,url);
+    cache_picture(url,picture);
+    select_photo(-1,true);
+}
+
+void ui_answer(Page *page)
+{
+    if (!accept_reply()) { discard(page); return; }
     dirty = true;
     if (!page || !page->text || !page->text[0]) {
         problem(page && page->error[0] ? page->error : "Unable to display this page.");
@@ -1319,30 +1388,26 @@ static void input(int action)
     Visit *v = current();
     dirty = true;
     if (mode==PHOTO) {
-        if (action==BACK) mode=READING;
+        if (action==BACK) mode=photo_id>=0 ? READING : origin==ADDRESS ? address_return : origin;
         else if (action==OPEN) {
-            const char *url=v->page->images[photo_id].url;
+            const char *url=selected_photo()->url;
             CachedPhoto *slot=lookup_photo(url);
             if (slot && slot->picture) { zoomed=!zoomed; pan_x=pan_y=0; }
-            else request_photo(url);
+            else photo_policy=LOAD_OR_RETRY;
         } else if (zoomed) {
             if (action==PREV) pan_x+=70;
             if (action==NEXT) pan_x-=70;
             if (action==UP) pan_y+=70;
             if (action==DOWN) pan_y-=70;
+        } else if (photo_id>=0) {
+            if (action==PREV && photo_id>0) select_photo(photo_id-1,false);
+            if (action==NEXT && photo_id+1<v->page->image_count) select_photo(photo_id+1,false);
         }
         return;
     }
     if (mode==READING && (action>=ITEM || action==VIEW_PHOTO)) {
-        photo_id=action==VIEW_PHOTO ? visible_photo : action-ITEM;
-        if (photo_id>=0 && photo_id<v->page->image_count) {
-            zoomed=false;
-            pan_x=pan_y=0;
-            const char *url=v->page->images[photo_id].url;
-            CachedPhoto *slot=lookup_photo(url);
-            if (slot && !slot->picture) request_photo(url);
-            mode=PHOTO;
-        }
+        int id=action==VIEW_PHOTO ? visible_photo : action-ITEM;
+        if (id>=0 && id<v->page->image_count) select_photo(id,true);
         return;
     }
     if (mode==READING && action==TOGGLE_PHOTOS) { images_on=!images_on; return; }
@@ -1581,7 +1646,7 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
         drag.axis=drag.distance=0;
         drag.pitch=list_pitch(y);
         bool article=mode==READING && y>=103 && y<454;
-        bool photo=mode==PHOTO && zoomed && y>=104 && y<407;
+        bool photo=mode==PHOTO && y>=104 && y<407;
         drag.active=!blocked && !dirty && x>=16 && x<394 && (article || photo || drag.pitch);
         if (drag.active && drag.pitch) {
             switch (mode) {
@@ -1604,7 +1669,9 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
             suppress_click=true;
         }
         if (mode==PHOTO) {
-            if (drag.axis) {
+            if (!zoomed) {
+                if (drag.axis==1) drag.distance=dx;
+            } else if (drag.axis) {
                 pan_x+=dx;
                 pan_y-=dy;
                 drag.x=x;
@@ -1636,7 +1703,7 @@ void ui_touch(int x, int y, bool pressed, bool blocked)
         if (drag.axis==1 && abs(drag.distance)>=56 && !dirty) {
             if (drag.pitch) scroll_list(drag.distance<0 ? 1 : -1,true);
             else if (drag.distance>0) input(PREV);
-            else if (more || current()->page->next_batch) input(NEXT);
+            else if (mode==PHOTO || more || current()->page->next_batch) input(NEXT);
         }
     }
 }

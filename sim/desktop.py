@@ -25,6 +25,7 @@ if "--test" in sys.argv or "--online" in sys.argv or "--check-sites" in sys.argv
 device.ui_button.restype = None
 device.device_start()
 keys = {"Left": 2, "Right": 3, "Up": 0, "Down": 1, "Return": 4, "space": 4, "BackSpace": 5}
+HTML, PLAIN, IMAGE = range(3)  # sim/device.c response types
 
 
 def fetch(url, picture=False):
@@ -35,7 +36,7 @@ def fetch(url, picture=False):
             try:
                 path = parts.path + ("?" + parts.query if parts.query else "")
                 conn.request("GET", path, headers={"User-Agent": "DotReader/0.1 (Kode Dot)",
-                                                   "Save-Data": "on", "Accept": "image/jpeg, image/png" if picture else "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml"})
+                                                   "Save-Data": "on", "Accept": "image/jpeg, image/png" if picture else "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml, image/jpeg, image/png"})
                 response = conn.getresponse()
                 if response.status in (301, 302, 303, 307, 308):
                     buf = create_string_buffer(512)
@@ -48,20 +49,26 @@ def fetch(url, picture=False):
                 if response.status != 200:
                     raise ValueError(f"HTTP {response.status}")
                 mime = response.headers.get_content_type()
-                if picture:
-                    if mime not in ("image/jpeg","image/png") or response.getheader("Content-Encoding","identity")!="identity":
-                        raise ValueError("Unsupported image")
-                    if response.length and response.length>device.batch_limit():
-                        raise ValueError("Image too large")
-                    data=response.read(device.batch_limit()+1)
-                    return url,data,len(data),False
-                if (mime not in ("text/html", "text/plain", "application/xhtml+xml", "text/xml", "application/rss+xml", "application/xml") or
-                        response.getheader("Content-Encoding", "identity").lower() != "identity"):
-                    raise ValueError("Open an uncompressed text or HTML page.")
+                if response.getheader("Content-Encoding", "identity").lower() != "identity":
+                    raise ValueError("Compressed responses are unsupported.")
+                if mime in ("image/jpeg","image/png"):
+                    limit=512*1024
+                    if device.batch_limit()>limit:
+                        raise ValueError("The page changed. Reload it to continue.")
+                    if response.length and response.length>limit:
+                        raise ValueError("Image exceeds 512 KiB.")
+                    data=response.read(limit+1)
+                    if len(data)>limit:
+                        raise ValueError("Image exceeds 512 KiB.")
+                    if response.length:
+                        raise ValueError("Incomplete download.")
+                    return url,data,len(data),IMAGE
+                if picture or mime not in ("text/html", "text/plain", "application/xhtml+xml", "text/xml", "application/rss+xml", "application/xml"):
+                    raise ValueError("Open a text, HTML, JPEG or PNG address.")
                 body = response.read(device.batch_limit()+1)
                 if response.headers.get_content_charset() in ("iso-8859-1", "windows-1252"):
                     body = body.decode("cp1252", "replace").encode()
-                return url, body, len(body), mime == "text/plain"
+                return url, body, len(body), PLAIN if mime=="text/plain" else HTML
             finally:
                 conn.close()
         raise ValueError("Too many redirects.")
@@ -76,7 +83,7 @@ if "--check-sites" in sys.argv:
     with ThreadPoolExecutor(max_workers=4) as workers:
         for site, response in zip(sites, workers.map(fetch, sites)):
             url, body, size, plain = response
-            count = device.check_site(*response) if url else -1
+            count = device.check_site(*response) if url and plain!=IMAGE else -1
             if count < 0:
                 failures += 1
                 print("FAIL", site.decode(), "Unreadable first batch" if url else body.decode(errors="replace"))
@@ -213,6 +220,108 @@ def check_images():
     press("BackSpace")  # Directory now highlights Kode.
     press("BackSpace")
     print("PNG alpha, progressive JPEG, zoom, panning, cache, tap-to-load, retry, limits and delayed delivery passed")
+    check_gallery(data,jpeg)
+
+
+def check_gallery(png,jpeg):
+    def respond(data, url=None):
+        assert device.pending()
+        device.deliver(url or device.pending(),data,len(data),IMAGE)
+        return image()
+
+    directory=tap(150,355)
+    tap(160,129)
+    feed("""<article><h1>Gallery</h1>
+        <img src="/first" alt="Sea and sky">
+        <img src="https://photos.example.org/second" alt="From another site">
+        <img src="/third.jpg" alt="Landscape">
+        <a href="/original">Full picture</a></article>""")
+    assert device.pending_image() and device.pending().endswith(b"/first")
+    article=respond(png)
+    first=tap(155,226)
+    assert first!=article and press("Left")==first
+    gate=swipe(285,240,-170,0)
+    assert gate!=first and not device.pending()
+    save("gallery-consent",gate)
+    assert tap(73,440)==first
+    assert press("Right")==gate and not device.pending()
+    press("Return")
+    assert device.pending()==b"https://photos.example.org/second"
+    # Move off the second photo while it downloads. Its late arrival must
+    # not replace the third, or leave the third waiting indefinitely.
+    tap(331,440)
+    respond(png)
+    assert device.pending()==b"https://en.wikipedia.org/third.jpg"
+    third=respond(jpeg)
+    assert press("Right")==third and not device.pending()
+    zoom=press("Return")
+    assert zoom!=third and swipe(285,240,-170,0)!=third and not device.pending()
+    assert press("Return")==third
+    second=swipe(115,230,150,0)
+    assert second!=third and second!=gate and not device.pending()
+    save("gallery-second",second)
+    press("BackSpace")
+    assert device.pending().endswith(b"/first")  # two-entry cache
+    assert respond(png)==article
+
+    # Direct image navigation uses the final URL and returns to the same link.
+    links=press("Return")
+    press("Return")
+    assert device.pending().endswith(b"/original") and not device.pending_image()
+    direct=respond(jpeg,b"https://pictures.example.net/view?id=42")
+    save("direct-image",direct)
+    assert direct!=links and not device.pending()
+    assert press("Return")!=direct and tap(340,64)==direct
+    assert press("BackSpace")==links
+    press("Return")
+    problem=respond(png[:80])
+    assert problem!=direct and not device.pending()
+    press("Return")
+    assert device.pending().endswith(b"/original")
+    assert press("BackSpace")==links
+    press("Return")
+    respond(jpeg)  # discard the cancelled answer and start the queued one
+    assert device.pending().endswith(b"/original")
+    assert respond(jpeg,b"https://pictures.example.net/view?id=42")==direct
+    assert press("BackSpace")==links
+    assert press("BackSpace")==article
+    assert press("BackSpace")==directory
+    # No article history exists when the first response is a picture.
+    tap(160,129)
+    root=respond(png)
+    assert root.count(bytes.fromhex("2890ef"))>5000
+    assert swipe(270,230,-130,0)==root
+    assert press("BackSpace")==directory
+    # Hidden previews must stay opt-in even between same-origin images.
+    tap(160,129)
+    feed("""<article><h1>Hidden</h1><img src="/hidden1" alt="One">
+            <img src="/hidden2" alt="Two"></article>""")
+    respond(png)
+    hold_a()
+    for _ in range(4): press("Down")  # Includes Next page while previews are large.
+    hidden=press("Return")
+    tap(166,198)
+    press("Right")
+    assert not device.pending()
+    tap(200,302)
+    assert device.pending().endswith(b"/hidden2")
+    respond(jpeg)
+    assert press("BackSpace")==hidden
+    hold_a()
+    for _ in range(3): press("Down")
+    press("Return")
+    assert press("BackSpace")==directory
+    press("BackSpace")
+    # Enter a domain without a file extension. The MIME type decides the view.
+    for _ in range(3): home=press("Up")
+    press("Return")
+    tap(205,183)
+    tap(86,441)
+    tap(324,443)
+    assert device.pending()==b"https://a.com/" and not device.pending_image(),device.pending()
+    assert respond(jpeg)!=home
+    assert press("BackSpace")==home and not device.pending()
+    print("Gallery navigation, external consent, delayed loads, direct images, retry and Back passed")
 
 
 def check_live_photos():
@@ -917,7 +1026,8 @@ if "--test" in sys.argv or "--online" in sys.argv:
     assert press("BackSpace") == links
     for name,url in [("html5",b"https://cbracco.github.io/html5-test-page/"),
                      ("classless",b"https://classless.de/"),
-                     ("responsive",b"https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html")]:
+                     ("responsive",b"https://mdn.github.io/learning-area/html/multimedia-and-embedding/responsive-images/responsive.html"),
+                     ("direct",b"https://www.w3.org/Icons/w3c_home.png")]:
         selected=press("Down")
         press("Return")
         assert device.pending()==url
@@ -925,8 +1035,12 @@ if "--test" in sys.argv or "--online" in sys.argv:
             result=fetch(url)
             assert result[0],result[1]
             device.deliver(*result)
-            save(name,image())
-            if name=="responsive":
+            frame=image()
+            save(name,frame)
+            if name=="direct":
+                assert result[3]==IMAGE and frame.count(bytes.fromhex("ffffff"))>4000
+                assert not device.pending()
+            elif name=="responsive":
                 check_live_photos()
             elif device.pending_image():
                 device.deliver(*fetch(device.pending(),True))

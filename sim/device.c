@@ -17,11 +17,13 @@ void submit(Job next) { job = next; }
 const char *pending(void) { return job.url; }
 int pending_image(void) { return job.image && job.url[0]; }
 int batch_limit(void) { return job.image ? IMAGE_BYTES : (job.batch ? job.batch : 1)*MAX_BODY; }
-void deliver(const char *url, const char *data, size_t len, int plain)
+enum { HTML, PLAIN, IMAGE };
+void deliver(const char *url, const char *data, size_t len, int type)
 {
     job.url[0] = 0;
     if (job.image) { ui_picture(url ? decode_picture(data,len) : NULL); return; }
-    ui_answer(url ? parse_batch(url,data,len,plain,false,job.batch ? job.batch : 1) : failure(data));
+    if (url && type==IMAGE) { ui_open_picture(url,decode_picture(data,len)); return; }
+    ui_answer(url ? parse_batch(url,data,len,type==PLAIN,false,job.batch ? job.batch : 1) : failure(data));
 }
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *data)

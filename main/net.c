@@ -49,8 +49,9 @@ static char *partial;
 static size_t cached;
 static char resource[URL_SIZE], validator[128];
 
-Page *fetch_page(const Job *job, Picture **picture)
+Page *fetch_page(const Job *job, Picture **picture, char image_url[URL_SIZE])
 {
+    *picture=NULL;
     const char *input = job->url;
     unsigned batch = job->batch ? job->batch : 1;
     if (batch > MAX_BATCHES) return failure("Invalid page size.");
@@ -74,7 +75,7 @@ Page *fetch_page(const Job *job, Picture **picture)
         if (!c) return failure("Could not start HTTPS.");
         esp_http_client_set_header(c, "Accept-Encoding", "identity");
         esp_http_client_set_header(c, "Save-Data", "on");
-        esp_http_client_set_header(c, "Accept", job->image ? "image/jpeg, image/png" : "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml");
+        esp_http_client_set_header(c, "Accept", job->image ? "image/jpeg, image/png" : "text/html, text/plain, application/xhtml+xml, application/rss+xml, application/xml, text/xml, image/jpeg, image/png");
         if (resume) {
             char range[64];
             snprintf(range,sizeof(range),"bytes=%u-%u",(unsigned)cached,(unsigned)limit);
@@ -100,8 +101,11 @@ Page *fetch_page(const Job *job, Picture **picture)
         } else if (status != 200 && status != 206) {
             snprintf(reason, sizeof(reason), "Website returned HTTP %d.", status);
             error = reason;
-        } else if (h.encoded || (job->image ? !h.picture || size>IMAGE_BYTES : h.unsupported))
-            error = job->image ? "Image unavailable." : "Open an uncompressed text or HTML page.";
+        } else if (h.encoded) error = "Compressed responses are unsupported.";
+        else if (h.picture) {
+            if (batch>1 || status!=200) error = "The page changed. Reload it to continue.";
+            else if (size>IMAGE_BYTES) error = "Image exceeds 512 KiB.";
+        } else if (job->image || h.unsupported) error = "Open a text, HTML, JPEG or PNG address.";
 
         char *data = NULL;
         size_t used = status == 206 ? cached : 0;
@@ -124,8 +128,14 @@ Page *fetch_page(const Job *job, Picture **picture)
         esp_http_client_cleanup(c);
         if (!error && status == 206 && (used != h.range_end+1 || (used<=limit && used<h.total)))
             error = "Incomplete page segment.";
-        if (job->image) {
-            if (!error) *picture=decode_picture(data,used);
+        // A navigation can return an image even without a filename suffix.
+        // Decode the original response once, off the UI task.
+        if (h.picture && !error) {
+            if (used>IMAGE_BYTES) error="Image exceeds 512 KiB.";
+            else if (!(*picture=decode_picture(data,used))) error="Cannot display this image.";
+            else strcpy(image_url,url);
+        }
+        if (job->image || *picture) {
             free(data);
             return NULL;
         }
