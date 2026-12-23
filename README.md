@@ -1,10 +1,18 @@
 # Dot Browser
 
+<img src="appdata/icon.png" width="128" height="128" alt="Dot Browser globe and pointer">
+
 A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, lays out text and pictures and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
 
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
 **Prototype 00.00.17** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. Hardware testing of the shared keyboard and image viewer is pending. The app supports touch gestures, D-pad reading, a site directory, favourites and two keyboards. See the [physical Kode Dot tests](evidence/DEVICE.md) for what has been verified. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+
+## App icon
+
+Use the [1024 px RGB cover](appdata/icon.png) for the marketplace. The KodeOS launcher reads the icon separately from the firmware under the existing project ID `dot_reader`. See [icon files, conversion and verification](docs/ICON.md).
+
+![Round previews decoded from the 128 px and 64 px KodeOS icons](evidence/launcher.png)
 
 ## Origins and licence
 

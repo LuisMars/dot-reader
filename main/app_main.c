@@ -5,7 +5,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
-KODE_APP_MANIFEST(BROWSER_DISPLAY_NAME, "tools");
+// The Kode catalog reads the two string literals before preprocessing.
+KODE_APP_MANIFEST("Dot Browser", "tools");
 
 enum { RENDER = MAX_SIG, POLL };
 

@@ -174,7 +174,7 @@ static void home(void)
     lv_obj_set_style_border_color(meridian,COLOR(ACCENT),0);
     lv_obj_set_style_border_width(meridian,3,0);
     box(47,55,36,3,ACCENT,0,-1);
-    label(NULL,94,33,210,BROWSER_DISPLAY_NAME,BIG,TEXT,false);
+    label(NULL,94,33,210,"Dot Browser",BIG,TEXT,false);
     button(310,27,62,ITEM+5,LV_SYMBOL_SETTINGS,ICON,choice==5);
     const char *icons[] = {LV_SYMBOL_EDIT,LV_SYMBOL_EYE_OPEN,LV_SYMBOL_SAVE,LV_SYMBOL_LIST,LV_SYMBOL_FILE};
     for (int i=0; i<5; ++i) {

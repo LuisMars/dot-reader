@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Dot Browser</title>
+  <desc>A white pointer crosses a tilted aqua globe with a golden dot on its rim.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.45" y2="1">
+      <stop stop-color="#113261"/>
+      <stop offset="1" stop-color="#060f27"/>
+    </linearGradient>
+    <linearGradient id="ocean" x1="0" y1="0" x2="0.45" y2="1">
+      <stop stop-color="#144677"/>
+      <stop offset="1" stop-color="#102653"/>
+    </linearGradient>
+    <linearGradient id="grid" gradientUnits="userSpaceOnUse" x1="58" y1="15" x2="58" y2="104">
+      <stop stop-color="#86ffe0"/>
+      <stop offset="0.45" stop-color="#3de1fb"/>
+      <stop offset="1" stop-color="#488dff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h128v128H0z"/>
+  <g transform="rotate(-16 59 59)" stroke="url(#grid)" fill="none">
+    <circle cx="59" cy="59" r="41.5" stroke-width="8" fill="url(#ocean)"/>
+    <ellipse cx="59" cy="59" rx="18" ry="41.5" stroke-width="6"/>
+    <path d="M21 43Q59 51 97 43M21 75Q59 67 97 75" stroke-width="6"/>
+  </g>
+  <circle cx="90" cy="31.5" r="10.5" fill="#ffca48" stroke="#0a1a39" stroke-width="4.5"/>
+  <path fill="#fff" stroke="#081631" stroke-width="10" stroke-linejoin="round" paint-order="stroke fill"
+        d="M66 62 108 77Q111 78 108 79L92 84 104 96Q106 98 104 100L100 104Q98 106 96 104L84 92 79 108Q78 111 77 108L62 66Q60 60 66 62Z"/>
+</svg>
