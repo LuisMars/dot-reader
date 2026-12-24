@@ -4,9 +4,13 @@
 
 A standalone reading browser for Kode Dot. The ESP32-P4 connects to a site over HTTPS, lays out text and pictures and indexes links locally. It uses KodeOS Wi-Fi settings and the ESP-IDF certificate bundle. No proxy or companion computer is required.
 
+**Using the marketplace build?** Set Wi-Fi and the clock in KodeOS, then try **Popular sites → Wikipedia**. Pages that require JavaScript, cookies or sign-in may not work. Check free app space before installing. KodeOS can remove other apps to make room.
+
+Download the [00.00.18 source package and build configuration](https://github.com/LuisMars/dot-reader/releases/tag/v00.00.18). The release includes the app source, Dot Keyboard, Wuffs, linked managed components and their notices. See [Build and test](#build-and-test) and [licences](NOTICE.md).
+
 ![Home, reading, text size and keyboard in the LVGL simulator](evidence/simulator.png)
 
-**Prototype 00.00.17** uses Dot Keyboard 0.2.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. The [physical Kode Dot tests](evidence/DEVICE.md) cover both keyboards, live JPEG and PNG downloads, gallery navigation, zoom and pan. The app supports touch gestures, D-pad reading, a site directory and favourites. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
+**Prototype 00.00.18** uses Dot Keyboard 0.4.0 for addresses, web searches and page forms. Images load from any HTTPS host, including Wikipedia’s lead photos. The [physical Kode Dot tests](evidence/DEVICE.md) cover dictionary downloads, English and Spanish predictive searches, multi-tap and QWERTY entry on 00.00.18. Earlier tests on 00.00.17 cover live JPEG and PNG downloads, gallery navigation, zoom and pan. The app supports touch gestures, D-pad reading, a site directory and favourites. The UI uses LVGL, Kode UI fonts, Lato article text and KScreen. See [licences and credits](NOTICE.md).
 
 ## App icon
 
@@ -113,11 +117,25 @@ Use the keyboard icon beside Go to switch layouts. The simulator maps A to Enter
 - On the keypad press **2** once for `a`, twice for `b` and three times for `c`. Wait 0.85 seconds or choose Next to type two letters on the same key. The bar under the address shows the time remaining.
 - Use **1** for a dot, slash or hyphen. The star key changes case. The hash key switches to digits and then symbols. Press the star key to return to letters.
 
+### Predictive search
+
+Open **Settings → Keyboard**. Choose **English** or **Spanish**. **Download** uses the saved KodeOS Wi-Fi connection and selects that language on success. **Use** selects an installed dictionary offline. Each app remembers its own language and keypad mode. **Suggestions off** keeps the files available to both apps.
+
+On the keypad, switch **Multi-tap** to **One tap** to press one key per letter. Choose a suggested word to insert it. **Next** cycles through more matches. Try `626262` in Spanish for **mañana** or `43556` in English for **hello**. Suggestions apply to web searches. Address entry and page forms keep their existing behavior.
+
+Dot Browser and Sky Dot share the same files in `sd/dot_keyboard/` or `flash/dot_keyboard/`. Downloads prefer microSD and fall back to flash. **Move to SD** copies the active dictionary, verifies it and then removes the flash copy. Removing the card also makes that copy unavailable to the other app.
+
+Each [dictionary](https://github.com/LuisMars/dot-keyboard/tree/main/dictionaries) contains 50,000 entries ranked from subtitles, including names, slang and adult language. Only the active language stays in memory. At startup the app checks for local files and verifies the selected dictionary before using it. **Weekly updates** is off by default. When enabled, the active language can update every seven days over an existing Wi-Fi connection while the app runs. Both apps share the latest verified revision. A failed update keeps the working copy.
+
 Dot Browser keeps the original `dot_reader` app ID and storage so upgrades from Dot Reader retain your settings and favourites. Favourites include the full address, which can contain search terms. The device saves these, the keyboard, theme, text size, site language and search provider in the local `dot_reader` NVS namespace. The simulator uses local files in `build-sim/`. Tests use a temporary profile.
 
 ## Build and test
 
-Both builds use the [pinned Dot Keyboard package](vendor/dot_keyboard-0.2.0.zip). It includes the source, tests, build scripts and static libraries for ESP32-P4 and the Linux x86-64 simulator. [The installer](tools/keyboard.py) verifies the package against [the recorded SHA-256](vendor/dot_keyboard.lock) and unpacks it offline. A separate library checkout is optional.
+Both builds use the [pinned Dot Keyboard package](vendor/dot_keyboard-0.4.0.zip). It includes the source, tests, build scripts and static libraries for ESP32-P4 and the Linux x86-64 simulator. [The installer](tools/keyboard.py) verifies the package against [the recorded SHA-256](vendor/dot_keyboard.lock) and unpacks it offline. A separate library checkout is optional.
+
+The simulator needs OpenSSL development headers (`libssl-dev` on Debian). It simulates downloads with the English and Spanish files from the pinned ZIP. Set `DOT_TYPING_STATE` to an existing absolute directory in both simulators to test sharing.
+
+The default download directory is `https://raw.githubusercontent.com/LuisMars/dot-keyboard/main/dictionaries/`. For a custom host, serve the unmodified `en.dkw`, `es.dkw`, `en.meta` and `es.meta` directly over HTTPS. Build with `idf.py -DDOT_PACK_BASE=https://example.org/dictionaries/ build`. For offline installation copy the `dot_keyboard` folder from [the microSD bundle](https://github.com/LuisMars/dot-keyboard/releases/download/v0.4.0/dot-keyboard-sd.zip) to the card root.
 
 To update the keyboard, build and test a new ZIP in Dot Keyboard, then run `python3 tools/keyboard.py --pin /path/to/dot_keyboard-X.Y.Z.zip --sha256 DIGEST` with its reviewed digest. Keep the matching ZIP and lock file together.
 
@@ -156,4 +174,4 @@ idf.py -p /dev/ttyACM0 flash
 - UTF-8 HTML and plain text, with basic Latin-1 fallback. The fonts cover Latin-1. The reader lays out two-column tables and breaks wider rows into header and value pairs. Complex markup can confuse reader mode.
 - Up to four HTTPS redirects, 511 bytes per address, 2 MiB of source per page in four 512 KiB steps, 256 KiB of extracted text and 256 KiB of inline destination addresses per page. The separate Links menu lists up to 60 unique destinations. Only supported HTTPS destinations are interactive. Same-page fragments and JavaScript actions are skipped. The extractor holds the source in RAM and may shorten long articles. The browser requests uncompressed responses.
 - Up to 60 distinct article images per page. JPEG and PNG files must fit within 512 KiB, 1,048,576 pixels, 4096 pixels per side and 3 MiB of decoder workspace. The cache keeps up to 768 pixels on the longest side. The reader skips small icons with declared dimensions under 24 px and uses available alternative text for unsupported formats such as WebP, SVG, AVIF and GIF.
-- No JavaScript, media playback, cookies, sign-in or microSD storage. Forms that require hidden parameters, multiple fields, JavaScript or POST are unsupported. Avoid entering sensitive information. History lasts only while the app runs.
+- No JavaScript, media playback, cookies, sign-in or microSD page storage. Forms that require hidden parameters, multiple fields, JavaScript or POST are unsupported. Avoid entering sensitive information. History lasts only while the app runs.

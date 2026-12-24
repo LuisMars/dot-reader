@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export DOT_TYPING_STATE="${DOT_TYPING_STATE:-$PWD/build-sim}"
 lv=managed_components/lvgl__lvgl
 fonts=managed_components/kodediy__kui/fonts/src
 if [[ ! -f $lv/lvgl.h || ! -f $fonts/kui_font_title.c ]]; then
@@ -15,6 +16,7 @@ for tool in cmake ninja; do
     fi
 done
 keyboard=build-sim/keyboard/dot_keyboard
+settings="$keyboard/source/examples/settings"
 kui=managed_components/kodediy__kui/multitap
 python3 tools/keyboard.py --simulator --output build-sim/keyboard
 cmake -P tools/wuffs.cmake
@@ -26,12 +28,12 @@ cmake -G Ninja -S "$lv" -B build-sim/lv -DLV_CONF_SKIP=ON -DCONFIG_LV_BUILD_DEMO
     "-DCMAKE_C_FLAGS=${flags[*]}"
 cmake --build build-sim/lv --parallel 3
 common=(-g -O1 -Wall -Wextra -Werror -I main)
-for source in "$kui/src/kui_multitap.c" main/ui.c main/reader_fonts.c main/library.c sim/device.c "$fonts"/kui_font_{title,digits_34,name,digits_28,caption,digits_22}.c; do
-    cc -std=c11 -fPIC "${common[@]}" -I "$keyboard/include" -I "$kui/include" -I "$lv" "${flags[@]}" -c "$source" -o "build-sim/$(basename "$source").o"
+for source in "$kui/src/kui_multitap.c" main/ui.c "$settings"/{typing,sim_store}.c "$keyboard/pack_store.c" main/reader_fonts.c main/library.c sim/device.c "$fonts"/kui_font_{title,digits_34,name,digits_28,caption,digits_22}.c; do
+    cc -std=c11 -fPIC "${common[@]}" -I "$keyboard/include" -I "$settings" -I "$keyboard/source/tests/mock" -I "$kui/include" -I "$lv" "${flags[@]}" -c "$source" -o "build-sim/$(basename "$source").o"
 done
 cc -std=c11 -fPIC -Os -Wall -I main -I .deps -c main/picture.c -o build-sim/picture.c.o
 cxx=(-std=c++17 "${common[@]}" main/page.cpp main/HtmlArticleExtractor.cpp)
-g++ -shared -fPIC "${cxx[@]}" build-sim/*.c.o "$keyboard/lib/linux-x86_64/libdot_keyboard.a" build-sim/lv/liblvgl.a -lm -o build-sim/device.so
+g++ -shared -fPIC "${cxx[@]}" build-sim/*.c.o "$keyboard/lib/linux-x86_64/libdot_keyboard.a" build-sim/lv/liblvgl.a -lcrypto -lm -o build-sim/device.so
 if [[ ${1:-} == --test ]]; then
     g++ "${cxx[@]}" sim/test.cpp -o build-sim/test
     build-sim/test

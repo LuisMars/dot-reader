@@ -30,7 +30,7 @@ static QueueHandle_t jobs, answers;
 
 void submit(Job job)
 {
-    // One outstanding operation. app_main owns all blocking network calls.
+    // One outstanding operation. app_main owns the page and image requests.
     BaseType_t sent = xQueueSend(jobs, &job, 0);
     configASSERT(sent == pdTRUE);
 }

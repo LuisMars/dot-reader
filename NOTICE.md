@@ -7,7 +7,7 @@ Dot Browser is an independent application. The following adaptations were made o
 - **App and simulator.** The build adapts the [Kode app template](https://github.com/kodediy/kode-app-template). The entry point and simulator adapt [Hue Dot](https://github.com/LuisMars/hue-dot). Dot Browser uses these for a reading browser with its own HTTPS client, controls and page layout.
 - **Article extraction.** Chris Diana [added the extractor](https://github.com/chrisdiana/crosspoint-reader-rss/commit/41cd5f1aee52377d634ac25b83e7b1d7165fa8d4) in [crosspoint-reader-rss](https://github.com/chrisdiana/crosspoint-reader-rss), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Dot Browser adapted [the source at db90ff8](https://github.com/chrisdiana/crosspoint-reader-rss/tree/db90ff88952abcbb48f0819b8c496d5a857df2fb/lib/HtmlArticleExtractor). Changes include larger text limits, entity decoding, short-page handling, style markers, image placement and inline link destinations. The [implementation](main/HtmlArticleExtractor.cpp), [header](main/HtmlArticleExtractor.h) and [style definitions](main/text_style.h) use the MIT licence. The [upstream MIT notice](main/LICENSE.crosspoint) credits Dave Allie, copyright 2025.
 
-[Dot Keyboard 0.2.0](vendor/dot_keyboard-0.2.0.zip) combines the AstroHopper text and numeric editors with Dot Browser’s address and search controls. The ZIP contains the component’s GPL-3.0-only licence, notices, source code and build scripts. Keep it with the corresponding source. The [package installer](tools/keyboard.py) comes from AstroHopper under GPL-3.0-only.
+[Dot Keyboard 0.4.0](vendor/dot_keyboard-0.4.0.zip) combines the AstroHopper text and numeric editors with Dot Browser’s address and search controls. The ZIP contains the component’s GPL-3.0-only licence, notices, source code, build scripts and separately licensed dictionaries. Keep it with the corresponding source. The [package installer](tools/keyboard.py) comes from AstroHopper under GPL-3.0-only.
 
 The JPEG and PNG decoder uses [Wuffs v0.4.0-alpha.13](https://github.com/google/wuffs/tree/f2828ab7f9c1df8ae4a0494ca623e69e0d99ef1e) by The Wuffs Authors under the [MIT licence](main/LICENSE.wuffs). The [build script](tools/wuffs.cmake) fetches the unmodified single-file release for the simulator and ESP32-P4. Include it with the corresponding source when distributing binaries.
 
@@ -57,3 +57,8 @@ Your app is your code. The SDK that it links is GPL-3.0-or-later, so your app is
 ## The SDK
 
 The SDK is not in this repository: the ESP-IDF component manager downloads it when you build. Its `NOTICE.md` says which licence applies to each of its parts.
+
+
+## Dictionary data
+
+Dot Keyboard’s English and Spanish lists are adaptations of [FrequencyWords by Hermit Dave](https://github.com/hermitdave/FrequencyWords), based on OpenSubtitles 2018 via OPUS. The lists are filtered and regrouped for keypad lookup. They carry [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Keep `source/dictionaries/NOTICE.md` from the keyboard ZIP with redistributed data.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reader.h"
-#include "dot_keyboard.h"
+#include "typing.h"
 #include "text_style.h"
 #include "library.h"
 #include "lvgl.h"
@@ -58,7 +58,7 @@ static int theme_cell(void)
 #define TABLE_HEAD (theme==THEME_BLACK ? 0x29445d : TINT)
 #define COLOR(n) lv_color_hex(n)
 
-enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS, PHOTO };
+enum { HOME, ADDRESS, READING, LINKS, LOADING, PROBLEM, POPULAR, FAVOURITES, PROVIDERS, MENU, LANGUAGES, THEMES, SETTINGS, KEYBOARD, PHOTO };
 enum { TO_HOME = 10, SHOW_MENU, DIRECTORY_ACTION, USE_FORM, SHOW_LINKS, LOAD_MORE, PICK_LANGUAGE, VIEW_PHOTO, TOGGLE_PHOTOS, ITEM = 20 };
 enum { WIDTH = 352, SITE_ROWS = 5, LINK_ROWS = 4, MENU_ROWS = 6, HISTORY = 4 };
 typedef struct { unsigned byte; int previous; uint16_t style; unsigned char block, indent; } Line;
@@ -160,7 +160,7 @@ static void header(const char *title)
         lv_obj_t *site = label(NULL,105,50,200,title,BODY,ACCENT,true);
         lv_label_set_long_mode(site, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     }
-    bool home = mode==MENU || mode==LANGUAGES || mode==SETTINGS;
+    bool home = mode==MENU || mode==LANGUAGES || mode==SETTINGS || mode==KEYBOARD;
     button(310,33,62,home ? TO_HOME : SHOW_MENU,home ? LV_SYMBOL_HOME : LV_SYMBOL_BARS,ICON,false);
 }
 
@@ -523,10 +523,27 @@ static void page_menu(void)
 }
 
 enum { SIZE_COLUMNS=4 };
+static int typing_row;
+
+static void keyboard_settings(void)
+{
+    header("Keyboard");
+    for (int i=0;i<TYPE_ROWS;++i) {
+        bool sel=typing_row==i;
+        lv_obj_t *b=box(30,102+i*54,350,50,sel?ACCENT:CARD,16,ITEM+i);
+        label(b,16,11,190,typing_label(i),BODY,sel?BG:TEXT,false);
+        lv_obj_t *v=label(b,200,11,134,typing_value(i),BODY,sel?BG:INK,false);
+        lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);
+    }
+    lv_obj_t *status=label(NULL,54,429,302,typing_status(),reader_fonts[0][0],SUB,true);
+    lv_label_set_long_mode(status,LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(status,48);
+}
+
 static void settings(void)
 {
     header("Text size");
-    int preview=setting==TEXT_SIZES ? text_size : setting;
+    int preview=setting>=TEXT_SIZES ? text_size : setting;
     char sample[48];
     snprintf(sample,sizeof(sample),"Café  ·  %d px",text_pixels(preview));
     const lv_font_t *font=reader_fonts[preview][0];
@@ -543,7 +560,8 @@ static void settings(void)
             lv_obj_set_style_border_color(b,COLOR(ACCENT),0);
         }
     }
-    button(43,392,324,ITEM+TEXT_SIZES,"Themes",NAME,setting==TEXT_SIZES);
+    button(40,392,161,ITEM+TEXT_SIZES,"Themes",BODY,setting==TEXT_SIZES);
+    button(209,392,161,ITEM+TEXT_SIZES+1,"Keyboard",BODY,setting==TEXT_SIZES+1);
 }
 
 static bool draw_table_line(const char *s, int y, bool heading, bool draw)
@@ -971,8 +989,8 @@ static void paint_key(void *ctx, const dk_item *item)
         }
         const char *icon=role==DK_EXIT?LV_SYMBOL_LEFT:role==DK_ERASE?LV_SYMBOL_BACKSPACE:
                          role==DK_SWITCH?LV_SYMBOL_KEYBOARD:NULL;
-        const lv_font_t *font=icon?ICON:go || compact?NAME:BODY;
-        int color=go?(qwerty?ACCENT:BG):role==DK_MODIFIER || role==DK_SWITCH?ACCENT:TEXT;
+        const lv_font_t *font=role==DK_SUGGESTION?reader_fonts[0][0]:icon?ICON:go || compact?NAME:BODY;
+        int color=role==DK_SUGGESTION?INK:go?(qwerty?ACCENT:BG):role==DK_MODIFIER || role==DK_SWITCH?ACCENT:TEXT;
         lv_obj_center(label(b,0,0,w,icon?icon:item->label,font,color,true));
         lv_obj_set_style_border_color(b,COLOR(go && !qwerty ? BG : ACCENT),0);
         lv_obj_set_style_border_post(b,true,0);
@@ -1002,7 +1020,7 @@ static void keypad_tick(void)
     size_t cursor=lv_textarea_get_cursor_pos(field);
     if (cursor!=dk_cursor(&keyboard)) {
         dk_set_cursor(&keyboard,cursor);
-        repaint_keyboard();
+        keyboard_result(DK_REDRAW);
     } else if (dk_tick(&keyboard,lv_tick_get())) repaint_keyboard();
 }
 
@@ -1214,16 +1232,17 @@ static void navigate(const char *url)
     start_request();
 }
 
-static void open_field(bool search)
+static void open_field(bool search,bool form)
 {
     address_return = mode;
     dk_config config={.mode=search?DK_SEARCH:DK_URL,.qwerty=qwerty};
+    if (search && !form) typing_configure(&config);
     if (!dk_open(&keyboard,&config,draft,sizeof(draft))) {
         origin=mode;
         problem("Could not open keyboard.");
         return;
     }
-    form_input = false;
+    form_input = form;
     searching = search;
     mode = ADDRESS;
 }
@@ -1269,7 +1288,7 @@ static void directory_input(int action)
                 engine = directory_index;
                 if (!save_preferences()) { origin=PROVIDERS; problem("Could not save search provider."); return; }
             }
-            open_field(true);
+            open_field(true,false);
         } else navigate(entry(directory_index)->url);
     }
 }
@@ -1309,18 +1328,30 @@ static void input(int action)
     }
     if (mode==READING && action==TOGGLE_PHOTOS) { images_on=!images_on; return; }
     if (action == SHOW_MENU) { open_menu(); return; }
-    if (mode == SETTINGS) {
+    if (mode == KEYBOARD) {
+        if (action==BACK) mode=SETTINGS;
+        else if (action==TO_HOME) go_home();
+        else if (action==PREV || action==UP) typing_row=(typing_row+TYPE_ROWS-1)%TYPE_ROWS;
+        else if (action==NEXT || action==DOWN) typing_row=(typing_row+1)%TYPE_ROWS;
+        else if (action==OPEN || action>=ITEM) {
+            if (action>=ITEM) typing_row=action-ITEM;
+            typing_choose(typing_row);
+        }
+    } else if (mode == SETTINGS) {
         if (action == BACK) mode=settings_return;
-        else if (action == PREV) setting=(setting+TEXT_SIZES)%(TEXT_SIZES+1);
-        else if (action == NEXT) setting=(setting+1)%(TEXT_SIZES+1);
+        else if (action == PREV) setting=(setting+TEXT_SIZES+1)%(TEXT_SIZES+2);
+        else if (action == NEXT) setting=(setting+1)%(TEXT_SIZES+2);
         else if (action == UP)
-            setting=setting<SIZE_COLUMNS ? TEXT_SIZES : setting-SIZE_COLUMNS;
+            setting=setting==TEXT_SIZES+1 ? TEXT_SIZES-1 :
+                    setting<SIZE_COLUMNS ? TEXT_SIZES+setting/2 : setting-SIZE_COLUMNS;
         else if (action == DOWN)
-            setting=setting==TEXT_SIZES ? 0 : clamp(setting+SIZE_COLUMNS,0,TEXT_SIZES);
+            setting=setting>=TEXT_SIZES ? 2*(setting-TEXT_SIZES) :
+                    setting+SIZE_COLUMNS>=TEXT_SIZES ? TEXT_SIZES+(setting%SIZE_COLUMNS)/2 : setting+SIZE_COLUMNS;
         else if (action == TO_HOME) go_home();
         else {
             if (action>=ITEM) setting=action-ITEM;
-            if (setting==TEXT_SIZES) { prior_theme=theme; mode=THEMES; }
+            if (setting==TEXT_SIZES+1) { typing_row=0; mode=KEYBOARD; }
+            else if (setting==TEXT_SIZES) { prior_theme=theme; mode=THEMES; }
             else if (save_text_size(setting)) mode=settings_return;
             else { origin=SETTINGS; problem("Could not save text size."); }
         }
@@ -1343,7 +1374,7 @@ static void input(int action)
         else if (action == DOWN || action == NEXT) choice = (choice+1)%6;
         else if (action != BACK) {
             if (action >= ITEM) choice = action-ITEM;
-            if (choice == 0) open_field(false);
+            if (choice == 0) open_field(false,false);
             else if (choice == 1) { provider_return = HOME; directory_index = engine; mode = PROVIDERS; }
             else if (choice == 2 || choice == 3) { directory_index = directory_first = 0; mode = choice == 2 ? FAVOURITES : POPULAR; }
             else if (choice == 5) { settings_return=HOME; setting=text_size; mode=SETTINGS; }
@@ -1377,13 +1408,12 @@ static void input(int action)
             if (cmd==SAVE_SITE) change_saved(&v->page->source);
             else if (cmd==RESIZE) { setting=text_size; settings_return=mode; mode=SETTINGS; }
             else if (cmd==RELOAD) navigate(v->page->source.url);
-            else if (cmd==NEW_SITE) open_field(false);
+            else if (cmd==NEW_SITE) open_field(false,false);
             else if (cmd==SEARCH_SITE) { provider_return=mode; directory_index=engine; mode=PROVIDERS; }
             else { dirty=false; input(cmd); }
         }
     } else if ((action == USE_FORM || (mode == READING && action == OPEN)) && v->page->form.url[0]) {
-        open_field(true);
-        form_input = true;
+        open_field(true,true);
     } else if (mode == LINKS) {
         int count = v->page->count;
         if (action == BACK) { v->list = false; mode = READING; }
@@ -1493,7 +1523,7 @@ static void scroll_list(int steps, bool sideways)
     case MENU: case LANGUAGES: selected=&page_action; first=&menu_first; rows=MENU_ROWS; count=command_count; break;
     case SETTINGS:
         selected=&setting;
-        count=TEXT_SIZES+1;
+        count=TEXT_SIZES+2;
         if (!sideways) steps*=SIZE_COLUMNS;
         break;
     case LINKS:
@@ -1605,6 +1635,7 @@ void ui_key(Key key) { input(key); }
 void ui_start(void)
 {
     library_init();
+    typing_start("dot_reader");
     lv_obj_set_style_bg_color(lv_screen_active(),COLOR(BG),0);
     lv_obj_set_scrollable(lv_screen_active(),false);
     dirty = true;
@@ -1612,6 +1643,7 @@ void ui_start(void)
 
 void ui_tick(void)
 {
+    if (mode!=ADDRESS && typing_poll() && mode==KEYBOARD) dirty=true;
     if (held && (dirty || !can_hold())) held = false;
     if (held && lv_tick_elaps(pressed_at) >= HOLD_MS) long_action();
     if (!dirty) {
@@ -1627,6 +1659,7 @@ void ui_tick(void)
     case HOME: home(); break;
     case PHOTO: photo_view(); break;
     case THEMES: theme_picker(); break;
+    case KEYBOARD: keyboard_settings(); break;
     case SETTINGS: settings(); break;
     case MENU: case LANGUAGES: page_menu(); break;
     case POPULAR: case FAVOURITES: case PROVIDERS: directory(); break;

@@ -1,5 +1,20 @@
 # Dot Browser hardware tests
 
+## 00.00.18 with Dot Keyboard 0.4.0
+
+On 23 December 2026 an ESP32-P4 revision 3.2 ran the 4,183,104-byte image at `0x1a00000`. Its SHA-256 was `2b8b8c9631ecd7d15507858036aef87fc282fade915985008cbd79ad9c03e997`. The fast flash failed verification. The automatic full rewrite verified successfully. The first console session timed out during installation. A fresh connection confirmed the `kode dot_reader 00.00.18` banner.
+
+The Dot started with both dictionaries marked **Download**. A selected English and the D-pad and A selected Spanish on a later boot. The Dot downloaded each over Wi-Fi to microSD. English stayed active after restart, with a byte-identical settings screenshot. Spanish and One tap also survived a restart. Switching back to English used the installed copy.
+
+| Web search keys | First suggestion | Live result |
+|---|---|---|
+| Spanish `626262` | mañana | The search field retained ñ. Ten results included Wiktionary, RAE and Spanish Wikipedia. |
+| English `43556` | hello | Ten results included the Wikipedia entry for the song. |
+
+With One tap active for search, address entry still used multi-tap. The keypad entered `j`, QWERTY and the D-pad extended it to `jqw`, and B removed the last letter. Returning to the keypad preserved `jq`. All four heap samples reported zero failed allocations.
+
+One startup logged an SD write CRC error. During the second download KodeOS logged a failed directory creation for the existing dictionary folder. Both files subsequently loaded from the card. The initial console output was incomplete, so the test could not establish whether KodeOS evicted any apps. Console events drove touch and buttons on the device. Captures stayed private. The test ended on Home with both dictionaries installed, multi-tap selected, suggestions off and weekly updates off.
+
 ## 00.00.17
 
 On 23 December 2026 an ESP32-P4 revision 3.2 ran Dot Browser from commit `ed787f5`. The app ID remains `dot_reader`. The single 4,161,600-byte image at `0x1a00000` had SHA-256 `e9792fe40ca0ee24a38ddda7d4f4e7cc7922efeb62dfd85c048aa0d13882ba60`. Fast flash verification failed. The automatic full rewrite verified successfully. A fresh console connection confirmed the exact version banner and the Dot Browser home screen.

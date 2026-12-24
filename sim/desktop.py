@@ -6,6 +6,7 @@ from http.client import HTTPSConnection, HTTPException
 from pathlib import Path
 import os
 import tempfile
+import hashlib
 import sys
 import time
 from urllib.parse import urlsplit
@@ -22,6 +23,9 @@ device.site_at.restype=c_char_p  # Link starts with the URL buffer.
 if "--test" in sys.argv or "--online" in sys.argv or "--check-sites" in sys.argv:
     state = tempfile.TemporaryDirectory()
     os.environ["DOT_READER_STATE"] = state.name
+    os.environ["DOT_TYPING_STATE"] = state.name
+    for option in ("DOT_TYPING_SERVER", "DOT_TYPING_SD", "DOT_TYPING_OFFLINE"):
+        os.environ.pop(option, None)
 device.ui_button.restype = None
 device.device_start()
 keys = {"Left": 2, "Right": 3, "Up": 0, "Down": 1, "Return": 4, "space": 4, "BackSpace": 5}
@@ -763,6 +767,64 @@ def check_themes():
     print("All 10 themes, pure black and white pixels, touch, swipes, D-pad, cancel and persistence passed")
 
 
+def check_dictionaries():
+    def installed(lang):
+        data=(out/"keyboard/dot_keyboard/source/dictionaries"/(lang+".dkw")).read_bytes()
+        return Path(state.name)/"dot_keyboard"/(hashlib.sha256(data).hexdigest()[:48]+".dkw")
+
+    def search_digits(digits, query, screenshot):
+        press("BackSpace")
+        press("BackSpace")
+        tap(155,207)
+        press("Return")
+        for digit in digits:
+            k=int(digit)-1
+            frame=tap(84+121*(k%3),232+52*(k//3))
+        save(screenshot,frame)
+        tap(83,180)
+        tap(326,445)
+        assert device.pending()==b"https://lite.duckduckgo.com/lite/?q="+query,device.pending()
+        device.deliver(None,b"Offline",0,0)
+        image()
+        press("BackSpace")
+        tap(76,55)
+        press("BackSpace")
+        tap(338,55)
+        tap(285,421)
+
+    device.typing_value.restype=c_char_p
+    tap(338,55)
+    save("keyboard-settings",tap(282,421))
+    assert device.typing_value(0)==b"Download"
+    press("Return")
+    assert device.typing_value(0)==b"Active"
+    assert installed("en").exists()
+    tap(155,191)
+    assert device.typing_value(0)==b"Use" and device.typing_value(1)==b"Active"
+    assert installed("es").exists()
+    save("keyboard-spanish",tap(155,235))
+    assert device.typing_value(2)==b"One tap"
+    tap(160,396)
+    assert device.typing_value(5)==b"On"
+    image()
+    tap(160,396)
+    assert device.typing_value(5)==b"Off"
+    search_digits("626262",b"ma%C3%B1ana","keyboard-word")
+    os.environ["DOT_TYPING_OFFLINE"]="1"
+    try:
+        press("Return")
+        assert device.typing_value(0)==b"Active" and device.typing_value(1)==b"Use"
+        search_digits("43556",b"hello","keyboard-english")
+    finally:
+        del os.environ["DOT_TYPING_OFFLINE"]
+    tap(155,235)
+    tap(155,288)
+    assert device.typing_value(1)==b"Use" and device.typing_value(2)==b"Multi-tap"
+    press("BackSpace")
+    press("BackSpace")
+    print("Both dictionary downloads, offline switching, English and Spanish predictions and UTF-8 search passed")
+
+
 def check_browser():
     check_themes()
     tap(140,120)
@@ -970,6 +1032,7 @@ if "--test" in sys.argv or "--online" in sys.argv:
     assert c_int.in_dll(device,"theme").value==5
     assert first.split(b"\n",3)[3][(410*244+18)*3:][:3]==bytes(3)
     print("New profile starts in Black")
+    if "--test" in sys.argv: check_dictionaries()
     save("address", tap(150, 145))
     # Use only the D-pad and A. Begin on 2 and spell example.com.
     for key in ("Right Return Return "            # 3 -> e

@@ -13,7 +13,9 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT/'vendor'
 LOCK = VENDOR/'dot_keyboard.lock'
-FILES = ('CMakeLists.txt','include/dot_keyboard.h','lib/esp32p4/libdot_keyboard.a',
+FILES = ('CMakeLists.txt','include/dot_keyboard.h','include/dot_packs.h',
+         'include/dot_pack_store.h','pack_store.c',
+         'source/examples/settings/typing.h','source/examples/settings/typing.c','lib/esp32p4/libdot_keyboard.a',
          'lib/linux-x86_64/libdot_keyboard.a','LICENSE','NOTICE.md','manifest.json')
 
 
@@ -45,7 +47,13 @@ def prepare(args):
     if sha(data)!=expected:
         raise SystemExit('Dot Keyboard release checksum mismatch')
     with ZipFile(BytesIO(data)) as z:
-        files={name:z.read('dot_keyboard/'+name) for name in FILES}
+        names=FILES
+        if args.simulator:
+            names+=('source/dictionaries/en.dkw','source/dictionaries/es.dkw',
+                    'source/dictionaries/en.meta','source/dictionaries/es.meta',
+                    'source/examples/settings/sim_store.c','source/tests/mock/kode.h',
+                    'source/tests/mock/psa/crypto.h')
+        files={name:z.read('dot_keyboard/'+name) for name in names}
     info=json.loads(files['manifest.json'])
     if archive.name!='dot_keyboard-'+info['version']+'.zip' or info['abi']!='ilp32f':
         raise SystemExit('Unexpected Dot Keyboard version or ABI')
